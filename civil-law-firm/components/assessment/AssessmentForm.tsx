@@ -87,36 +87,54 @@ export default function AssessmentForm() {
             transition={{ duration: 0.5, ease: "easeOut" }}
           >
 {step === 0 && (
-  // @ts-ignore
-  <PartyDetailsStep
-    data={formData.party}
-    onChange={(party) => setFormData({ ...formData, party })}
-  />
+  (() => {
+    const Component = PartyDetailsStep as any;
+    return (
+      <Component
+        data={formData.party}
+        onChange={(party: any) => setFormData({ ...formData, party })}
+      />
+    );
+  })()
 )}
 {step === 1 && (
-  // @ts-ignore
-  <ConflictCheckStep
-    data={formData.conflictCheck}
-    onChange={(conflictCheck) =>
-      setFormData({ ...formData, conflictCheck })
-    }
-  />
+  (() => {
+    const Component = ConflictCheckStep as any;
+    return (
+      <Component
+        data={formData.conflictCheck}
+        onChange={(conflictCheck: any) =>
+          setFormData({ ...formData, conflictCheck })
+        }
+      />
+    );
+  })()
 )}
 {step === 2 && (
-  // @ts-ignore
-  <DisputeTimelineStep
-    data={formData.timeline}
-    onChange={(timeline) =>
-      setFormData({ ...formData, timeline })
-    }
-  />
+  (() => {
+    const Component = DisputeTimelineStep as any;
+    return (
+      <Component
+        data={formData.timeline}
+        onChange={(timeline: any) =>
+          setFormData({ ...formData, timeline })
+        }
+      />
+    );
+  })()
 )}
 {step === 3 && (
-  // @ts-ignore
-  <DamagesEstimationStep
-    data={formData.damages}
-    onChange={(damages) => setFormData({ ...formData, damages })}
-  />
+  (() => {
+    const Component = DamagesEstimationStep as any;
+    return (
+      <Component
+        data={formData.damages}
+        onChange={(damages: any) =>
+          setFormData({ ...formData, damages })
+        }
+      />
+    );
+  })()
 )}
           </motion.div>
         </AnimatePresence>
