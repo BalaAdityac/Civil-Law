@@ -44,11 +44,31 @@ export default function AssessmentForm() {
 
   const isLastStep = step === STEPS.length - 1;
 
-  const next = () => setStep((s) => Math.min(s + 1, STEPS.length - 1));
+  // Validation function to dynamically check fields before advancing
+  const isStepValid = () => {
+    switch (step) {
+      case 0:
+        return formData.party.fullName.trim() !== "";
+      case 1:
+        return formData.conflictCheck.opposingPartyName.trim() !== "";
+      case 2:
+        // Automatically valid if timeline components manage internal array mapping
+        return true; 
+      case 3:
+        return formData.damages.estimatedAmount > 0;
+      default:
+        return false;
+    }
+  };
+
+  const next = () => {
+    if (isStepValid()) setStep((s) => Math.min(s + 1, STEPS.length - 1));
+  };
+  
   const back = () => setStep((s) => Math.max(s - 1, 0));
 
   const handleSubmit = () => {
-    // Wire to API route / mock-data persistence layer here.
+    if (!isStepValid()) return;
     console.log("Case intake submitted:", formData);
     setSubmitted(true);
   };
@@ -73,6 +93,8 @@ export default function AssessmentForm() {
     );
   }
 
+  const isValid = isStepValid();
+
   return (
     <div className="rounded-sm border border-hairline bg-surface p-6 sm:p-10">
       <FormProgressBar steps={STEPS} currentStep={step} />
@@ -86,56 +108,56 @@ export default function AssessmentForm() {
             exit={{ opacity: 0, x: -16 }}
             transition={{ duration: 0.5, ease: "easeOut" }}
           >
-{step === 0 && (
-  (() => {
-    const Component = PartyDetailsStep as any;
-    return (
-      <Component
-        data={formData.party}
-        onChange={(party: any) => setFormData({ ...formData, party })}
-      />
-    );
-  })()
-)}
-{step === 1 && (
-  (() => {
-    const Component = ConflictCheckStep as any;
-    return (
-      <Component
-        data={formData.conflictCheck}
-        onChange={(conflictCheck: any) =>
-          setFormData({ ...formData, conflictCheck })
-        }
-      />
-    );
-  })()
-)}
-{step === 2 && (
-  (() => {
-    const Component = DisputeTimelineStep as any;
-    return (
-      <Component
-        data={formData.timeline}
-        onChange={(timeline: any) =>
-          setFormData({ ...formData, timeline })
-        }
-      />
-    );
-  })()
-)}
-{step === 3 && (
-  (() => {
-    const Component = DamagesEstimationStep as any;
-    return (
-      <Component
-        data={formData.damages}
-        onChange={(damages: any) =>
-          setFormData({ ...formData, damages })
-        }
-      />
-    );
-  })()
-)}
+            {step === 0 && (
+              (() => {
+                const Component = PartyDetailsStep as any;
+                return (
+                  <Component
+                    data={formData.party}
+                    onChange={(party: any) => setFormData({ ...formData, party })}
+                  />
+                );
+              })()
+            )}
+            {step === 1 && (
+              (() => {
+                const Component = ConflictCheckStep as any;
+                return (
+                  <Component
+                    data={formData.conflictCheck}
+                    onChange={(conflictCheck: any) =>
+                      setFormData({ ...formData, conflictCheck })
+                    }
+                  />
+                );
+              })()
+            )}
+            {step === 2 && (
+              (() => {
+                const Component = DisputeTimelineStep as any;
+                return (
+                  <Component
+                    data={formData.timeline}
+                    onChange={(timeline: any) =>
+                      setFormData({ ...formData, timeline })
+                    }
+                  />
+                );
+              })()
+            )}
+            {step === 3 && (
+              (() => {
+                const Component = DamagesEstimationStep as any;
+                return (
+                  <Component
+                    data={formData.damages}
+                    onChange={(damages: any) =>
+                      setFormData({ ...formData, damages })
+                    }
+                  />
+                );
+              })()
+            )}
           </motion.div>
         </AnimatePresence>
       </div>
@@ -155,7 +177,8 @@ export default function AssessmentForm() {
           <button
             type="button"
             onClick={handleSubmit}
-            className="rounded-sm bg-cta px-8 py-3 text-sm font-semibold text-cta-foreground transition-all duration-700 ease-out hover:opacity-90"
+            disabled={!isValid}
+            className="rounded-sm bg-cta px-8 py-3 text-sm font-semibold text-cta-foreground transition-all duration-700 ease-out hover:opacity-90 disabled:opacity-30 disabled:pointer-events-none"
           >
             Submit Assessment
           </button>
@@ -163,7 +186,8 @@ export default function AssessmentForm() {
           <button
             type="button"
             onClick={next}
-            className="flex items-center gap-2 rounded-sm bg-cta px-8 py-3 text-sm font-semibold text-cta-foreground transition-all duration-700 ease-out hover:opacity-90"
+            disabled={!isValid}
+            className="flex items-center gap-2 rounded-sm bg-cta px-8 py-3 text-sm font-semibold text-cta-foreground transition-all duration-700 ease-out hover:opacity-90 disabled:opacity-30 disabled:pointer-events-none"
           >
             Continue
             <ArrowRight className="h-4 w-4" />
