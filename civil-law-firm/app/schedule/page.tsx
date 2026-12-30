@@ -10,7 +10,15 @@ export const metadata: Metadata = {
 };
 
 export default async function SchedulePage() {
-  const initialDays = await getAvailableScheduleAction(14);
+  let initialDays: Awaited<ReturnType<typeof getAvailableScheduleAction>> = [];
+  let backendNotice: string | null = null;
+
+  try {
+    initialDays = await getAvailableScheduleAction(14);
+  } catch {
+    backendNotice =
+      "Scheduling database is not connected in this deployment yet. Configure Supabase environment variables (or set ALLOW_DEMO_MODE=true for preview environments with synthetic data).";
+  }
 
   return (
     <section className="bg-ink py-16 lg:py-24">
@@ -23,7 +31,13 @@ export default async function SchedulePage() {
         </p>
 
         <div className="mt-10">
-          <SchedulerBoard initialDays={initialDays} />
+          {backendNotice ? (
+            <div role="alert" className="border border-chalk bg-surface p-8 text-sm text-chalk">
+              {backendNotice}
+            </div>
+          ) : (
+            <SchedulerBoard initialDays={initialDays} />
+          )}
         </div>
       </div>
     </section>

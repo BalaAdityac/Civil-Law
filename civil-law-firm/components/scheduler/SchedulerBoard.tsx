@@ -7,6 +7,7 @@ import SlotGrid from "./SlotGrid";
 import Button from "@/components/ui/Button";
 import Input from "@/components/ui/Input";
 import Select from "@/components/ui/Select";
+import TurnstileWidget from "@/components/security/TurnstileWidget";
 import { formatDateTimeInTimezone, type DaySchedule, type TimeSlot } from "@/lib/scheduler";
 import { createBookingAction, getAvailableScheduleAction } from "@/app/actions/booking";
 
@@ -30,6 +31,8 @@ export default function SchedulerBoard({ initialDays }: { initialDays: DaySchedu
   const [clientEmail, setClientEmail] = useState("");
   const [matterReference, setMatterReference] = useState("");
   const [consentScheduling, setConsentScheduling] = useState(false);
+  const [turnstileToken, setTurnstileToken] = useState<string | undefined>(undefined);
+  const [websiteHoneypot, setWebsiteHoneypot] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmation, setConfirmation] = useState<{
@@ -52,15 +55,20 @@ export default function SchedulerBoard({ initialDays }: { initialDays: DaySchedu
       slotStartUtc: selectedSlot.startUtc,
       slotEndUtc: selectedSlot.endUtc,
       consentScheduling,
+      turnstileToken,
+      websiteHoneypot,
     });
 
     setSubmitting(false);
 
     if (!res.ok || !res.referenceNumber || !res.slotStartUtc) {
       setError(res.error ?? "Unable to reserve this slot.");
-      // Refresh live availability in case another visitor booked the slot concurrently
-      const refreshed = await getAvailableScheduleAction(14);
-      setDays(refreshed);
+      try {
+        const refreshed = await getAvailableScheduleAction(14);
+        setDays(refreshed);
+      } catch {
+        // keep current schedule view
+      }
       setSelectedSlot(null);
       return;
     }
@@ -101,10 +109,21 @@ export default function SchedulerBoard({ initialDays }: { initialDays: DaySchedu
           <Button
             variant="secondary"
             onClick={async () => {
-              const refreshed = await getAvailableScheduleAction(14);
-              setDays(refreshed);
+              try {
+                const refreshed = await getAvailableScheduleAction(14);
+                setDays(refreshed);
+              } catch {
+                // ignore refresh failure
+              }
               setConfirmation(null);
               setSelectedSlot(null);
+              setClientName("");
+              setClientEmail("");
+              setMatterReference("");
+              setConsentScheduling(false);
+              setTurnstileToken(undefined);
+              setWebsiteHoneypot("");
+              setError(null);
             }}
           >
             Schedule another slot
@@ -184,6 +203,19 @@ export default function SchedulerBoard({ initialDays }: { initialDays: DaySchedu
             </span>
           </p>
 
+          <div className="hidden" aria-hidden="true">
+            <label>
+              Website
+              <input
+                type="text"
+                tabIndex={-1}
+                autoComplete="off"
+                value={websiteHoneypot}
+                onChange={(e) => setWebsiteHoneypot(e.target.value)}
+              />
+            </label>
+          </div>
+
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <label className="block">
               <span className="mb-1.5 block text-xs text-chalk">Full name *</span>
@@ -223,6 +255,8 @@ export default function SchedulerBoard({ initialDays }: { initialDays: DaySchedu
               I consent to storing this reservation request and understand that booking a slot does not create an advocate-client relationship before conflict clearance.
             </span>
           </label>
+
+          <TurnstileWidget onToken={setTurnstileToken} />
 
           <div>
             <Button

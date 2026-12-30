@@ -3,7 +3,13 @@
 import { headers } from "next/headers";
 import { fullIntakeSchema } from "@/lib/schemas";
 import { createIntakeMatter } from "@/lib/store";
-import { checkRateLimit, extractClientKey, safeLogEvent, verifyBotToken } from "@/lib/security";
+import {
+  checkRateLimit,
+  extractClientKey,
+  isSameOriginRequest,
+  safeLogEvent,
+  verifyBotToken,
+} from "@/lib/security";
 
 export interface IntakeActionResult {
   ok: boolean;
@@ -21,6 +27,11 @@ export interface IntakeActionResult {
  */
 export async function submitCaseAssessment(rawInput: unknown): Promise<IntakeActionResult> {
   const hdrs = await headers();
+  if (!isSameOriginRequest(hdrs)) {
+    safeLogEvent("csrf_origin_rejected", { route: "submitCaseAssessment", code: "bad_origin", status: 403 });
+    return { ok: false, error: "Request origin rejected." };
+  }
+
   const rl = await checkRateLimit(`intake:${extractClientKey(hdrs)}`, 6, 60_000);
   if (!rl.allowed) {
     return {
@@ -34,12 +45,16 @@ export async function submitCaseAssessment(rawInput: unknown): Promise<IntakeAct
     const flat = parsed.error.flatten().fieldErrors;
     return {
       ok: false,
-      error: "Please review the highlighted fields before submitting.",
+      error: parsed.error.issues[0]?.message ?? "Please review the highlighted fields before submitting.",
       fieldErrors: flat as Record<string, string[]>,
     };
   }
 
-  const botOk = await verifyBotToken(parsed.data.damages.turnstileToken);
+  const botOk = await verifyBotToken(
+    parsed.data.damages.turnstileToken,
+    undefined,
+    parsed.data.damages.websiteHoneypot
+  );
   if (!botOk) {
     return { ok: false, error: "Verification check failed. Please retry." };
   }
@@ -53,11 +68,19 @@ export async function submitCaseAssessment(rawInput: unknown): Promise<IntakeAct
       conflictStatus: result.conflictStatus,
       mediationRequired: result.mediationRequired,
     };
-  } catch {
-    safeLogEvent("intake_failed", { route: "submitCaseAssessment", code: "storage_error", status: 500 });
+  } catch (err) {
+    const isUnconfigured =
+      err instanceof Error && err.message.includes("Database backend is not configured");
+    safeLogEvent("intake_failed", {
+      route: "submitCaseAssessment",
+      code: isUnconfigured ? "backend_unconfigured" : "storage_error",
+      status: 500,
+    });
     return {
       ok: false,
-      error: "Unable to record your submission right now. Please try again later.",
+      error: isUnconfigured
+        ? "Intake database is not connected in this deployment yet. Configure Supabase environment variables (or set ALLOW_DEMO_MODE=true on preview environments)."
+        : "Unable to record your submission right now. Please try again later.",
     };
   }
 }

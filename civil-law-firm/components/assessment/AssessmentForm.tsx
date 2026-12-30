@@ -80,13 +80,19 @@ const INITIAL_DAMAGES: DamagesFormState = {
   consentConflictScreening: false,
   consentDocumentStorage: false,
   noAdvocateClientRelationshipAck: false,
+  turnstileToken: undefined,
+  websiteHoneypot: "",
 };
 
-function fieldErrorsFromZod(issues: Array<{ path: PropertyKey[]; message: string }>): Record<string, string> {
+function fieldErrorsFromZod(
+  issues: Array<{ path: PropertyKey[]; message: string }>
+): Record<string, string> {
   const map: Record<string, string> = {};
   for (const issue of issues) {
     const key = String(issue.path[0] ?? "form");
-    if (!map[key]) map[key] = issue.message;
+    const rowIdx = typeof issue.path[1] === "number" ? issue.path[1] + 1 : null;
+    const prefix = rowIdx ? `Row ${rowIdx}: ` : "";
+    if (!map[key]) map[key] = `${prefix}${issue.message}`;
   }
   return map;
 }
@@ -115,6 +121,18 @@ export default function AssessmentForm() {
     () => false
   );
 
+  const resetAll = () => {
+    setParty(INITIAL_PARTY);
+    setConflict(INITIAL_CONFLICT);
+    setTimeline(INITIAL_TIMELINE);
+    setDamages(INITIAL_DAMAGES);
+    setDocuments([]);
+    setErrors({});
+    setServerError(null);
+    setStep(0);
+    setResult(null);
+  };
+
   const restoreDraft = () => {
     try {
       const saved = window.localStorage.getItem(DRAFT_KEY);
@@ -128,7 +146,14 @@ export default function AssessmentForm() {
       if (parsed.party) setParty(parsed.party);
       if (parsed.conflict) setConflict(parsed.conflict);
       if (parsed.timeline) setTimeline(parsed.timeline);
-      if (parsed.damages) setDamages(parsed.damages);
+      if (parsed.damages) {
+        setDamages({
+          ...INITIAL_DAMAGES,
+          ...parsed.damages,
+          turnstileToken: undefined,
+          websiteHoneypot: "",
+        });
+      }
       setDraftDismissed(true);
       setDraftNotice("Saved local draft restored.");
     } catch {
@@ -138,9 +163,12 @@ export default function AssessmentForm() {
 
   const saveDraft = () => {
     try {
+      const { turnstileToken: _t, websiteHoneypot: _h, ...safeDamages } = damages;
+      void _t;
+      void _h;
       window.localStorage.setItem(
         DRAFT_KEY,
-        JSON.stringify({ party, conflict, timeline, damages })
+        JSON.stringify({ party, conflict, timeline, damages: safeDamages })
       );
       setDraftNotice("Draft saved locally in this browser.");
     } catch {
@@ -149,14 +177,13 @@ export default function AssessmentForm() {
   };
 
   const clearDraft = () => {
-    window.localStorage.removeItem(DRAFT_KEY);
-    setParty(INITIAL_PARTY);
-    setConflict(INITIAL_CONFLICT);
-    setTimeline(INITIAL_TIMELINE);
-    setDamages(INITIAL_DAMAGES);
-    setDocuments([]);
-    setErrors({});
-    setStep(0);
+    try {
+      window.localStorage.removeItem(DRAFT_KEY);
+    } catch {
+      // ignore
+    }
+    resetAll();
+    setDraftDismissed(true);
     setDraftNotice("Local draft cleared.");
   };
 
@@ -197,6 +224,8 @@ export default function AssessmentForm() {
       consentConflictScreening: damages.consentConflictScreening,
       consentDocumentStorage: damages.consentDocumentStorage,
       noAdvocateClientRelationshipAck: damages.noAdvocateClientRelationshipAck,
+      turnstileToken: damages.turnstileToken,
+      websiteHoneypot: damages.websiteHoneypot,
     };
     const check = damagesStepSchema.safeParse(damagesPayload);
     if (!check.success) {
@@ -230,6 +259,8 @@ export default function AssessmentForm() {
         consentConflictScreening: damages.consentConflictScreening,
         consentDocumentStorage: damages.consentDocumentStorage,
         noAdvocateClientRelationshipAck: damages.noAdvocateClientRelationshipAck,
+        turnstileToken: damages.turnstileToken,
+        websiteHoneypot: damages.websiteHoneypot,
       },
       documents,
     };
@@ -295,7 +326,7 @@ export default function AssessmentForm() {
           >
             Request consultation slot
           </Link>
-          <Button variant="secondary" onClick={() => setResult(null)}>
+          <Button variant="secondary" onClick={resetAll}>
             Submit another matter
           </Button>
         </div>
@@ -307,11 +338,18 @@ export default function AssessmentForm() {
 
   return (
     <div className="border border-hairline bg-surface p-6 sm:p-10">
-      <div className="flex flex-col gap-4 border-b border-hairline pb-6 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-5 border-b border-hairline pb-6 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex-1">
-          <FormProgressBar steps={STEPS} currentStep={step} />
+          <FormProgressBar
+            steps={STEPS}
+            currentStep={step}
+            onStepSelect={(idx) => {
+              setErrors({});
+              setStep(idx);
+            }}
+          />
         </div>
-        <div className="flex shrink-0 items-center gap-3 text-xs">
+        <div className="flex shrink-0 items-center justify-end gap-4 text-xs sm:pl-4">
           <button
             type="button"
             onClick={saveDraft}
@@ -366,19 +404,43 @@ export default function AssessmentForm() {
 
       <div className="mt-8 min-h-[340px]">
         {step === 0 && (
-          <PartyDetailsStep data={party} onChange={setParty} errors={errors} />
+          <PartyDetailsStep
+            data={party}
+            onChange={(next) => {
+              setParty(next);
+              if (Object.keys(errors).length) setErrors({});
+            }}
+            errors={errors}
+          />
         )}
         {step === 1 && (
-          <ConflictCheckStep data={conflict} onChange={setConflict} errors={errors} />
+          <ConflictCheckStep
+            data={conflict}
+            onChange={(next) => {
+              setConflict(next);
+              if (Object.keys(errors).length) setErrors({});
+            }}
+            errors={errors}
+          />
         )}
         {step === 2 && (
-          <DisputeTimelineStep data={timeline} onChange={setTimeline} errors={errors} />
+          <DisputeTimelineStep
+            data={timeline}
+            onChange={(next) => {
+              setTimeline(next);
+              if (Object.keys(errors).length) setErrors({});
+            }}
+            errors={errors}
+          />
         )}
         {step === 3 && (
           <DamagesEstimationStep
             data={damages}
             documents={documents}
-            onChange={setDamages}
+            onChange={(next) => {
+              setDamages(next);
+              if (Object.keys(errors).length) setErrors({});
+            }}
             onDocumentsChange={setDocuments}
             errors={errors}
           />

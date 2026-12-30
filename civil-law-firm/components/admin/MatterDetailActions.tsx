@@ -22,6 +22,7 @@ export default function MatterDetailActions({
   const router = useRouter();
   const [status, setStatus] = useState<MatterStatus>(matter.status);
   const [mediationStatus, setMediationStatus] = useState<MediationStatus>(matter.mediationStatus);
+  const [assignedTo, setAssignedTo] = useState(matter.assignedTo ?? "");
   const [notes, setNotes] = useState(matter.internalNotes ?? "");
   const [conflictNotes, setConflictNotes] = useState("");
   const [overrideDate, setOverrideDate] = useState(matter.limitationOverrideDate ?? "");
@@ -142,6 +143,16 @@ export default function MatterDetailActions({
             </Select>
           </label>
         </div>
+        {canOverride && (
+          <label className="mt-4 block">
+            <span className="mb-1 block text-xs text-stone">Assigned counsel ID (partner only)</span>
+            <Input
+              value={assignedTo}
+              onChange={(e) => setAssignedTo(e.target.value)}
+              placeholder="e.g., demo-associate-1 or Supabase user UUID"
+            />
+          </label>
+        )}
         <label className="mt-4 block">
           <span className="mb-1 block text-xs text-stone">Internal case notes</span>
           <textarea
@@ -161,6 +172,7 @@ export default function MatterDetailActions({
                     matterId: matter.id,
                     status,
                     mediationStatus,
+                    ...(canOverride ? { assignedTo: assignedTo.trim() || null } : {}),
                     internalNotes: notes,
                   }),
                 "Workflow and notes saved."

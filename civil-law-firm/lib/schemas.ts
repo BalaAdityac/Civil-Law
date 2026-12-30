@@ -97,6 +97,7 @@ export const damagesStepSchema = z.object({
     message: "Please acknowledge that submitting this form creates no advocate-client relationship",
   }),
   turnstileToken: z.string().optional(),
+  websiteHoneypot: z.string().max(200).optional(),
 });
 
 export const documentMetaSchema = z.object({
@@ -126,6 +127,7 @@ export const bookingCreateSchema = z.object({
     message: "Consent is required to reserve a consultation slot",
   }),
   turnstileToken: z.string().optional(),
+  websiteHoneypot: z.string().max(200).optional(),
 });
 
 export const bookingActionSchema = z.object({
