@@ -186,7 +186,9 @@ export function safeLogEvent(event: string, context: { code?: string; route?: st
 }
 
 export function extractClientKey(headersList: Headers): string {
-  const forwarded = headersList.get("x-forwarded-for");
-  const ip = forwarded ? forwarded.split(",")[0].trim() : headersList.get("x-real-ip") ?? "local";
+  const vercelIp = headersList.get("x-vercel-forwarded-for")?.split(",")[0].trim();
+  const realIp = headersList.get("x-real-ip")?.trim();
+  const forwarded = headersList.get("x-forwarded-for")?.split(",")[0].trim();
+  const ip = vercelIp || realIp || forwarded || "local";
   return crypto.createHash("sha256").update(ip).digest("hex").slice(0, 16);
 }

@@ -1,0 +1,5 @@
+# Placeholder security contact — replace with verified firm security inbox before launch (NEEDS_COUNSEL_SIGN_OFF).
+Contact: mailto:security@example-firm.invalid
+Preferred-Languages: en
+Expires: 2027-12-30T00:00:00.000Z
+Canonical: https://civil-law-firm.vercel.app/.well-known/security.txt

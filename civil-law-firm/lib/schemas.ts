@@ -181,6 +181,8 @@ export const grievanceRequestSchema = z.object({
   requestType: z.enum(["access", "correction", "erasure", "grievance"]),
   requesterEmail: z.string().trim().email("Enter a valid email address").max(254),
   details: safeText(10, 2000, "Request details"),
+  turnstileToken: z.string().optional(),
+  websiteHoneypot: z.string().max(200).optional(),
 });
 
 export const loginSchema = z.object({

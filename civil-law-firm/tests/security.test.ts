@@ -208,4 +208,25 @@ describe("static security posture audit", () => {
     expect(envExample).toContain("REQUIRE_TURNSTILE=");
     expect(envExample).not.toContain("NEXT_PUBLIC_TURNSTILE_SECRET_KEY");
   });
+
+  it("allows Turnstile script in CSP, disables source maps, and protects privacy form & SQL anon grants", () => {
+    const nextConfig = fs.readFileSync(path.join(ROOT, "next.config.ts"), "utf8");
+    expect(nextConfig).toMatch(/script-src[^"]*https:\/\/challenges\.cloudflare\.com/);
+    expect(nextConfig).toContain("productionBrowserSourceMaps: false");
+    expect(nextConfig).toContain("Cross-Origin-Opener-Policy");
+
+    const privacyAction = fs.readFileSync(path.join(ROOT, "app/actions/privacy.ts"), "utf8");
+    expect(privacyAction).toContain("verifyBotToken(");
+    expect(privacyAction).toContain("isSameOriginRequest(");
+
+    const securityTxt = fs.readFileSync(path.join(ROOT, "public/.well-known/security.txt"), "utf8");
+    expect(securityTxt).toContain("Contact:");
+
+    const hardeningSql = fs.readFileSync(
+      path.join(ROOT, "supabase/migrations/20261230000100_security_hardening.sql"),
+      "utf8"
+    );
+    expect(hardeningSql).toContain("revoke truncate, update, delete on table public.audit_logs");
+    expect(hardeningSql).toContain("revoke all on table public.matters from anon");
+  });
 });

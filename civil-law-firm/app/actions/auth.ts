@@ -8,6 +8,7 @@ import { loginSchema } from "@/lib/schemas";
 import {
   checkRateLimit,
   extractClientKey,
+  hashEmailForConsent,
   isSameOriginRequest,
   safeLogEvent,
   verifyBotToken,
@@ -48,6 +49,15 @@ export async function signInWithPassword(formData: FormData): Promise<AuthAction
   });
   if (!parsed.success) {
     return { ok: false, error: "Enter a valid staff email and password (min 8 characters)." };
+  }
+
+  const emailRl = await checkRateLimit(
+    `login-email:${hashEmailForConsent(parsed.data.email).slice(0, 24)}`,
+    6,
+    15 * 60_000
+  );
+  if (!emailRl.allowed) {
+    return { ok: false, error: `Too many sign-in attempts. Retry in ${emailRl.retryAfterSeconds}s.` };
   }
 
   if (!isSupabaseConfigured()) {
