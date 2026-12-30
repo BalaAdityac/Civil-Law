@@ -1,15 +1,31 @@
 "use client";
 
-export default function PriorityBadge({ priority }: { priority: "routine" | "urgent" | "emergency" }) {
-  const colors = {
-    routine: "text-stone border-border-hairline bg-surface/30",
-    urgent: "text-amber-400 border-amber-500/30 bg-amber-500/5",
-    emergency: "text-red-400 border-red-500/30 bg-red-500/5"
-  };
+import { cn } from "@/lib/utils";
+import type { FilingPriority } from "@/lib/types";
 
+const LABELS: Record<FilingPriority, string> = {
+  manual_review: "Manual review",
+  critical: "Critical",
+  elevated: "Elevated",
+  standard: "Standard",
+};
+
+const STYLES: Record<FilingPriority, string> = {
+  manual_review: "border-chalk bg-ink text-chalk",
+  critical: "border-white bg-white text-ink font-semibold",
+  elevated: "border-stone bg-surface-elevated text-chalk",
+  standard: "border-hairline bg-ink text-stone",
+};
+
+export default function PriorityBadge({ priority }: { priority: FilingPriority }) {
   return (
-    <span className={`inline-block px-2 py-0.5 text-[10px] uppercase font-semibold tracking-wider border ${colors[priority]}`}>
-      {priority}
+    <span
+      className={cn(
+        "inline-block border px-2 py-0.5 text-xs whitespace-nowrap",
+        STYLES[priority]
+      )}
+    >
+      {LABELS[priority]}
     </span>
   );
 }

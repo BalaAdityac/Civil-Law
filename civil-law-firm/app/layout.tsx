@@ -1,49 +1,30 @@
 import type { Metadata } from "next";
-import { Fraunces, Inter } from "next/font/google";
+import "@fontsource/fraunces/400.css";
+import "@fontsource/fraunces/500.css";
+import "@fontsource/fraunces/600.css";
+import "@fontsource/inter/400.css";
+import "@fontsource/inter/500.css";
+import "@fontsource/inter/600.css";
 import Header from "@/components/layout/Header";
 import Footer from "@/components/layout/Footer";
+import BciDisclaimerModal from "@/components/compliance/BciDisclaimerModal";
+import { FIRM_CONFIG } from "@/lib/config";
 import "./globals.css";
 
-const fraunces = Fraunces({
-  subsets: ["latin"],
-  variable: "--font-serif",
-  weight: ["400", "500", "600"],
-  style: ["normal", "italic"],
-  display: "swap",
-});
-
-const inter = Inter({
-  subsets: ["latin"],
-  variable: "--font-sans",
-  weight: ["300", "400", "500", "600"],
-  display: "swap",
-});
-
 export const metadata: Metadata = {
-  metadataBase: new URL("https://www.your-firm-domain.com"),
+  metadataBase: new URL(FIRM_CONFIG.siteUrl),
   title: {
-    default: "Vantage & Cross Civil Law — Contractual, Property & Litigation Counsel",
-    template: "%s | Vantage & Cross Civil Law",
+    default: `${FIRM_CONFIG.name} — Civil Litigation Information`,
+    template: `%s | ${FIRM_CONFIG.shortName}`,
   },
   description:
-    "Premier civil law counsel specializing in contractual disputes, real estate and land tenure law, tort and liability claims, and corporate commercial litigation.",
-  keywords: [
-    "civil law firm",
-    "contractual disputes attorney",
-    "real estate litigation",
-    "tort liability claims",
-    "corporate commercial litigation",
-  ],
+    "Factual information about civil litigation practice areas including contractual disputes, property and land tenure, torts and compensation, and corporate litigation in India.",
   openGraph: {
-    title: "Vantage & Cross Civil Law",
+    title: FIRM_CONFIG.name,
     description:
-      "Authority in contractual disputes, property law, torts, and corporate litigation.",
+      "Factual information regarding civil litigation practice areas, intake procedure, and contact details.",
     type: "website",
-    locale: "en_US",
-  },
-  robots: {
-    index: true,
-    follow: true,
+    locale: "en_IN",
   },
 };
 
@@ -53,12 +34,15 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={`${fraunces.variable} ${inter.variable}`}>
-      <body className="bg-ink text-chalk font-sans antialiased selection:bg-white selection:text-black">
+    <html lang="en-IN">
+      <body className="bg-ink font-sans text-chalk antialiased selection:bg-white selection:text-ink">
         <div className="relative flex min-h-screen flex-col">
           <Header />
-          <main className="flex-1">{children}</main>
+          <main id="main-content" className="flex-1">
+            {children}
+          </main>
           <Footer />
+          <BciDisclaimerModal />
         </div>
       </body>
     </html>

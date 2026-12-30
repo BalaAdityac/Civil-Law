@@ -1,197 +1,412 @@
 "use client";
 
-import { useState } from "react";
-import { motion, AnimatePresence } from "framer-motion";
-import { ArrowLeft, ArrowRight, CheckCircle2 } from "lucide-react";
+import { useState, useSyncExternalStore } from "react";
+import Link from "next/link";
+import { ArrowLeft, ArrowRight, CheckCircle2, RotateCcw, Save } from "lucide-react";
 import FormProgressBar from "./FormProgressBar";
-import PartyDetailsStep from "./steps/PartyDetailsStep";
-import ConflictCheckStep from "./steps/ConflictCheckStep";
-import DisputeTimelineStep from "./steps/DisputeTimelineStep";
-import DamagesEstimationStep from "./steps/DamagesEstimationStep";
-import type { CivilCaseIntake } from "@/lib/types";
+import PartyDetailsStep, { type PartyFormState } from "./steps/PartyDetailsStep";
+import ConflictCheckStep, { type ConflictFormState } from "./steps/ConflictCheckStep";
+import DisputeTimelineStep, { type TimelineFormState } from "./steps/DisputeTimelineStep";
+import DamagesEstimationStep, {
+  rupeesStringToPaise,
+  type DamagesFormState,
+  type DocumentDraftItem,
+} from "./steps/DamagesEstimationStep";
+import Button from "@/components/ui/Button";
+import {
+  conflictCheckStepSchema,
+  damagesStepSchema,
+  partyDetailsStepSchema,
+  timelineStepSchema,
+} from "@/lib/schemas";
+import { submitCaseAssessment } from "@/app/actions/intake";
 
-const STEPS = ["Party Details", "Conflict Check", "Timeline", "Damages"];
+const STEPS = ["Parties", "Conflict Check", "Timeline", "Damages & Consent"];
+const DRAFT_KEY = "civil-law-intake-draft-v1";
 
-const INITIAL_STATE: CivilCaseIntake = {
-  party: {
-    fullName: "",
-    organization: "",
-    email: "",
-    phone: "",
-    caseCategory: "",
-  },
-  conflictCheck: {
-    opposingPartyName: "",
-    opposingOrganization: "",
-    relatedCaseNumber: "",
-    hasPriorRelationship: false,
-    disclosureNotes: "",
-  },
-  timeline: [],
-  damages: {
-    estimatedAmount: 0,
-    currency: "USD",
-    damagesType: "unspecified",
-    incidentDate: "",
-    statuteLimitYears: 2,
-  },
+function subscribeDraft(callback: () => void) {
+  window.addEventListener("storage", callback);
+  return () => window.removeEventListener("storage", callback);
+}
+
+function hasSavedDraftClient(): boolean {
+  try {
+    return Boolean(window.localStorage.getItem(DRAFT_KEY));
+  } catch {
+    return false;
+  }
+}
+
+const INITIAL_PARTY: PartyFormState = {
+  fullName: "",
+  organization: "",
+  email: "",
+  phone: "",
+  preferredTimezone: "Asia/Kolkata",
+  practiceArea: "contractual",
+  claimType: "",
+  matterSummary: "",
+  pecuniaryJurisdictionNote: "",
+  territorialJurisdictionNote: "",
 };
+
+const INITIAL_CONFLICT: ConflictFormState = {
+  opposingPartyName: "",
+  opposingOrganization: "",
+  additionalParties: [],
+  hasPriorRelationship: false,
+  disclosureNotes: "",
+};
+
+const INITIAL_TIMELINE: TimelineFormState = {
+  events: [
+    {
+      eventType: "cause_of_action",
+      eventDate: "",
+      isDateUncertain: false,
+      description: "",
+    },
+  ],
+  commercialSuitCheck: false,
+  urgentInterimReliefSought: false,
+};
+
+const INITIAL_DAMAGES: DamagesFormState = {
+  principalRupees: "",
+  interestRupees: "",
+  consequentialLossRupees: "",
+  costsRupees: "",
+  consentIntakeProcessing: false,
+  consentConflictScreening: false,
+  consentDocumentStorage: false,
+  noAdvocateClientRelationshipAck: false,
+};
+
+function fieldErrorsFromZod(issues: Array<{ path: PropertyKey[]; message: string }>): Record<string, string> {
+  const map: Record<string, string> = {};
+  for (const issue of issues) {
+    const key = String(issue.path[0] ?? "form");
+    if (!map[key]) map[key] = issue.message;
+  }
+  return map;
+}
 
 export default function AssessmentForm() {
   const [step, setStep] = useState(0);
-  const [submitted, setSubmitted] = useState(false);
-  const [formData, setFormData] = useState<CivilCaseIntake>(INITIAL_STATE);
+  const [party, setParty] = useState<PartyFormState>(INITIAL_PARTY);
+  const [conflict, setConflict] = useState<ConflictFormState>(INITIAL_CONFLICT);
+  const [timeline, setTimeline] = useState<TimelineFormState>(INITIAL_TIMELINE);
+  const [damages, setDamages] = useState<DamagesFormState>(INITIAL_DAMAGES);
+  const [documents, setDocuments] = useState<DocumentDraftItem[]>([]);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [serverError, setServerError] = useState<string | null>(null);
+  const [draftNotice, setDraftNotice] = useState<string | null>(null);
+  const [draftDismissed, setDraftDismissed] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [result, setResult] = useState<{
+    referenceNumber: string;
+    conflictStatus: string;
+    mediationRequired?: boolean;
+  } | null>(null);
 
-  const isLastStep = step === STEPS.length - 1;
+  const hasSavedDraft = useSyncExternalStore(
+    subscribeDraft,
+    hasSavedDraftClient,
+    () => false
+  );
 
-  // Validation function to dynamically check fields before advancing
-  const isStepValid = () => {
-    switch (step) {
-      case 0:
-        return formData.party.fullName.trim() !== "";
-      case 1:
-        return formData.conflictCheck.opposingPartyName.trim() !== "";
-      case 2:
-        // Automatically valid if timeline components manage internal array mapping
-        return true; 
-      case 3:
-        return formData.damages.estimatedAmount > 0;
-      default:
-        return false;
+  const restoreDraft = () => {
+    try {
+      const saved = window.localStorage.getItem(DRAFT_KEY);
+      if (!saved) return;
+      const parsed = JSON.parse(saved) as {
+        party?: PartyFormState;
+        conflict?: ConflictFormState;
+        timeline?: TimelineFormState;
+        damages?: DamagesFormState;
+      };
+      if (parsed.party) setParty(parsed.party);
+      if (parsed.conflict) setConflict(parsed.conflict);
+      if (parsed.timeline) setTimeline(parsed.timeline);
+      if (parsed.damages) setDamages(parsed.damages);
+      setDraftDismissed(true);
+      setDraftNotice("Saved local draft restored.");
+    } catch {
+      setDraftNotice("Saved draft could not be read.");
     }
   };
 
-  const next = () => {
-    if (isStepValid()) setStep((s) => Math.min(s + 1, STEPS.length - 1));
+  const saveDraft = () => {
+    try {
+      window.localStorage.setItem(
+        DRAFT_KEY,
+        JSON.stringify({ party, conflict, timeline, damages })
+      );
+      setDraftNotice("Draft saved locally in this browser.");
+    } catch {
+      setDraftNotice("Could not save draft locally.");
+    }
   };
-  
-  const back = () => setStep((s) => Math.max(s - 1, 0));
 
-  const handleSubmit = () => {
-    if (!isStepValid()) return;
-    console.log("Case intake submitted:", formData);
-    setSubmitted(true);
+  const clearDraft = () => {
+    window.localStorage.removeItem(DRAFT_KEY);
+    setParty(INITIAL_PARTY);
+    setConflict(INITIAL_CONFLICT);
+    setTimeline(INITIAL_TIMELINE);
+    setDamages(INITIAL_DAMAGES);
+    setDocuments([]);
+    setErrors({});
+    setStep(0);
+    setDraftNotice("Local draft cleared.");
   };
 
-  if (submitted) {
+  const validateCurrentStep = (): boolean => {
+    setErrors({});
+    setServerError(null);
+
+    if (step === 0) {
+      const check = partyDetailsStepSchema.safeParse(party);
+      if (!check.success) {
+        setErrors(fieldErrorsFromZod(check.error.issues));
+        return false;
+      }
+      return true;
+    }
+    if (step === 1) {
+      const check = conflictCheckStepSchema.safeParse(conflict);
+      if (!check.success) {
+        setErrors(fieldErrorsFromZod(check.error.issues));
+        return false;
+      }
+      return true;
+    }
+    if (step === 2) {
+      const check = timelineStepSchema.safeParse(timeline);
+      if (!check.success) {
+        setErrors(fieldErrorsFromZod(check.error.issues));
+        return false;
+      }
+      return true;
+    }
+    const damagesPayload = {
+      principalPaise: rupeesStringToPaise(damages.principalRupees),
+      interestPaise: rupeesStringToPaise(damages.interestRupees),
+      consequentialLossPaise: rupeesStringToPaise(damages.consequentialLossRupees),
+      costsPaise: rupeesStringToPaise(damages.costsRupees),
+      consentIntakeProcessing: damages.consentIntakeProcessing,
+      consentConflictScreening: damages.consentConflictScreening,
+      consentDocumentStorage: damages.consentDocumentStorage,
+      noAdvocateClientRelationshipAck: damages.noAdvocateClientRelationshipAck,
+    };
+    const check = damagesStepSchema.safeParse(damagesPayload);
+    if (!check.success) {
+      setErrors(fieldErrorsFromZod(check.error.issues));
+      return false;
+    }
+    return true;
+  };
+
+  const handleNext = () => {
+    if (validateCurrentStep()) {
+      setStep((s) => Math.min(s + 1, STEPS.length - 1));
+    }
+  };
+
+  const handleSubmit = async () => {
+    if (!validateCurrentStep()) return;
+    setSubmitting(true);
+    setServerError(null);
+
+    const payload = {
+      party,
+      conflict,
+      timeline,
+      damages: {
+        principalPaise: rupeesStringToPaise(damages.principalRupees),
+        interestPaise: rupeesStringToPaise(damages.interestRupees),
+        consequentialLossPaise: rupeesStringToPaise(damages.consequentialLossRupees),
+        costsPaise: rupeesStringToPaise(damages.costsRupees),
+        consentIntakeProcessing: damages.consentIntakeProcessing,
+        consentConflictScreening: damages.consentConflictScreening,
+        consentDocumentStorage: damages.consentDocumentStorage,
+        noAdvocateClientRelationshipAck: damages.noAdvocateClientRelationshipAck,
+      },
+      documents,
+    };
+
+    const res = await submitCaseAssessment(payload);
+    setSubmitting(false);
+
+    if (!res.ok || !res.referenceNumber) {
+      setServerError(res.error ?? "Submission failed. Please check your entries.");
+      return;
+    }
+
+    try {
+      window.localStorage.removeItem(DRAFT_KEY);
+    } catch {
+      // ignore
+    }
+
+    setResult({
+      referenceNumber: res.referenceNumber,
+      conflictStatus: res.conflictStatus ?? "pending",
+      mediationRequired: res.mediationRequired,
+    });
+  };
+
+  if (result) {
     return (
-      <motion.div
-        initial={{ opacity: 0, y: 12 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.7, ease: "easeOut" }}
-        className="flex flex-col items-center gap-4 rounded-sm border border-hairline bg-surface px-8 py-20 text-center"
-      >
-        <CheckCircle2 className="h-10 w-10 text-chalk" strokeWidth={1.25} />
-        <h2 className="font-serif text-2xl text-chalk">
-          Assessment Submitted
-        </h2>
-        <p className="max-w-sm text-sm leading-relaxed text-stone">
-          Your matter has entered conflict-check review. Counsel will
-          respond within one business day regarding next steps.
+      <div className="border border-hairline bg-surface p-8 text-chalk sm:p-12">
+        <div className="flex items-center gap-3">
+          <CheckCircle2 className="h-7 w-7 text-chalk" strokeWidth={1.5} />
+          <h2 className="font-serif text-3xl text-chalk">Submission recorded</h2>
+        </div>
+
+        <p className="mt-4 max-w-2xl text-sm leading-relaxed text-stone">
+          Your matter has been queued for manual conflict screening and limitation review. This confirmation does not establish an advocate-client relationship.
         </p>
-      </motion.div>
+
+        <dl className="mt-8 grid grid-cols-1 gap-4 border-y border-hairline py-6 sm:grid-cols-3">
+          <div>
+            <dt className="text-xs text-stone">Reference number</dt>
+            <dd className="mt-1 font-mono text-base text-chalk">{result.referenceNumber}</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-stone">Conflict screening status</dt>
+            <dd className="mt-1 text-base text-chalk">
+              {result.conflictStatus === "potential_match"
+                ? "Manual review required"
+                : "Pending advocate clearance"}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-xs text-stone">Commercial mediation (s. 12A)</dt>
+            <dd className="mt-1 text-base text-chalk">
+              {result.mediationRequired ? "Flagged for review" : "Review if applicable"}
+            </dd>
+          </div>
+        </dl>
+
+        <div className="mt-8 flex flex-wrap gap-3">
+          <Link
+            href="/schedule"
+            className="inline-flex items-center justify-center bg-cta px-6 py-3 text-sm font-medium text-ink transition-colors hover:bg-chalk/90"
+          >
+            Request consultation slot
+          </Link>
+          <Button variant="secondary" onClick={() => setResult(null)}>
+            Submit another matter
+          </Button>
+        </div>
+      </div>
     );
   }
 
-  const isValid = isStepValid();
+  const isLastStep = step === STEPS.length - 1;
 
   return (
-    <div className="rounded-sm border border-hairline bg-surface p-6 sm:p-10">
-      <FormProgressBar steps={STEPS} currentStep={step} />
-
-      <div className="mt-12 min-h-[360px]">
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={step}
-            initial={{ opacity: 0, x: 16 }}
-            animate={{ opacity: 1, x: 0 }}
-            exit={{ opacity: 0, x: -16 }}
-            transition={{ duration: 0.5, ease: "easeOut" }}
+    <div className="border border-hairline bg-surface p-6 sm:p-10">
+      <div className="flex flex-col gap-4 border-b border-hairline pb-6 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex-1">
+          <FormProgressBar steps={STEPS} currentStep={step} />
+        </div>
+        <div className="flex shrink-0 items-center gap-3 text-xs">
+          <button
+            type="button"
+            onClick={saveDraft}
+            className="inline-flex items-center gap-1.5 text-stone hover:text-chalk"
           >
-            {step === 0 && (
-              (() => {
-                const Component = PartyDetailsStep as any;
-                return (
-                  <Component
-                    data={formData.party}
-                    onChange={(party: any) => setFormData({ ...formData, party })}
-                  />
-                );
-              })()
-            )}
-            {step === 1 && (
-              (() => {
-                const Component = ConflictCheckStep as any;
-                return (
-                  <Component
-                    data={formData.conflictCheck}
-                    onChange={(conflictCheck: any) =>
-                      setFormData({ ...formData, conflictCheck })
-                    }
-                  />
-                );
-              })()
-            )}
-            {step === 2 && (
-              (() => {
-                const Component = DisputeTimelineStep as any;
-                return (
-                  <Component
-                    data={formData.timeline}
-                    onChange={(timeline: any) =>
-                      setFormData({ ...formData, timeline })
-                    }
-                  />
-                );
-              })()
-            )}
-            {step === 3 && (
-              (() => {
-                const Component = DamagesEstimationStep as any;
-                return (
-                  <Component
-                    data={formData.damages}
-                    onChange={(damages: any) =>
-                      setFormData({ ...formData, damages })
-                    }
-                  />
-                );
-              })()
-            )}
-          </motion.div>
-        </AnimatePresence>
+            <Save className="h-3.5 w-3.5" strokeWidth={1.5} />
+            Save draft
+          </button>
+          <button type="button" onClick={clearDraft} className="text-stone hover:text-chalk">
+            Clear
+          </button>
+        </div>
+      </div>
+
+      {hasSavedDraft && !draftDismissed && (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border border-hairline bg-ink px-4 py-3 text-xs text-stone">
+          <span>A draft saved in this browser was found.</span>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={restoreDraft}
+              className="inline-flex items-center gap-1.5 text-chalk underline-offset-4 hover:underline"
+            >
+              <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.5} />
+              Restore draft
+            </button>
+            <button
+              type="button"
+              onClick={() => setDraftDismissed(true)}
+              className="text-stone hover:text-chalk"
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
+
+      {draftNotice && (
+        <p className="mt-4 text-xs text-stone" role="status">
+          {draftNotice}
+        </p>
+      )}
+
+      {serverError && (
+        <div
+          role="alert"
+          className="mt-6 border border-chalk bg-ink px-4 py-3 text-sm text-chalk"
+        >
+          {serverError}
+        </div>
+      )}
+
+      <div className="mt-8 min-h-[340px]">
+        {step === 0 && (
+          <PartyDetailsStep data={party} onChange={setParty} errors={errors} />
+        )}
+        {step === 1 && (
+          <ConflictCheckStep data={conflict} onChange={setConflict} errors={errors} />
+        )}
+        {step === 2 && (
+          <DisputeTimelineStep data={timeline} onChange={setTimeline} errors={errors} />
+        )}
+        {step === 3 && (
+          <DamagesEstimationStep
+            data={damages}
+            documents={documents}
+            onChange={setDamages}
+            onDocumentsChange={setDocuments}
+            errors={errors}
+          />
+        )}
       </div>
 
       <div className="mt-10 flex items-center justify-between border-t border-hairline pt-6">
-        <button
-          type="button"
-          onClick={back}
-          disabled={step === 0}
-          className="flex items-center gap-2 text-sm font-medium text-stone transition-colors duration-700 ease-out hover:text-chalk disabled:opacity-30 disabled:hover:text-stone"
+        <Button
+          variant="ghost"
+          onClick={() => {
+            setErrors({});
+            setStep((s) => Math.max(s - 1, 0));
+          }}
+          disabled={step === 0 || submitting}
         >
-          <ArrowLeft className="h-4 w-4" />
+          <ArrowLeft className="h-4 w-4" strokeWidth={1.5} />
           Back
-        </button>
+        </Button>
 
         {isLastStep ? (
-          <button
-            type="button"
-            onClick={handleSubmit}
-            disabled={!isValid}
-            className="rounded-sm bg-cta px-8 py-3 text-sm font-semibold text-cta-foreground transition-all duration-700 ease-out hover:opacity-90 disabled:opacity-30 disabled:pointer-events-none"
-          >
-            Submit Assessment
-          </button>
+          <Button onClick={handleSubmit} disabled={submitting}>
+            {submitting ? "Submitting..." : "Submit assessment"}
+          </Button>
         ) : (
-          <button
-            type="button"
-            onClick={next}
-            disabled={!isValid}
-            className="flex items-center gap-2 rounded-sm bg-cta px-8 py-3 text-sm font-semibold text-cta-foreground transition-all duration-700 ease-out hover:opacity-90 disabled:opacity-30 disabled:pointer-events-none"
-          >
+          <Button onClick={handleNext}>
             Continue
-            <ArrowRight className="h-4 w-4" />
-          </button>
+            <ArrowRight className="h-4 w-4" strokeWidth={1.5} />
+          </Button>
         )}
       </div>
     </div>

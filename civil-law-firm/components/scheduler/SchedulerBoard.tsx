@@ -1,128 +1,239 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { useState } from "react";
 import { CalendarCheck, ShieldCheck } from "lucide-react";
 import DatePicker from "./DatePicker";
 import SlotGrid from "./SlotGrid";
-import { generateMockSchedule, formatDayLabel } from "@/lib/scheduler";
-import type { TimeSlot } from "@/lib/scheduler";
+import Button from "@/components/ui/Button";
+import Input from "@/components/ui/Input";
+import Select from "@/components/ui/Select";
+import { formatDateTimeInTimezone, type DaySchedule, type TimeSlot } from "@/lib/scheduler";
+import { createBookingAction, getAvailableScheduleAction } from "@/app/actions/booking";
 
-export default function SchedulerBoard() {
-  const days = useMemo(() => generateMockSchedule(14), []);
+const TIMEZONE_OPTIONS = [
+  { value: "Asia/Kolkata", label: "IST (Asia/Kolkata)" },
+  { value: "UTC", label: "UTC" },
+  { value: "Europe/London", label: "London (Europe/London)" },
+  { value: "America/New_York", label: "New York (America/New_York)" },
+  { value: "Asia/Singapore", label: "Singapore (Asia/Singapore)" },
+];
+
+export default function SchedulerBoard({ initialDays }: { initialDays: DaySchedule[] }) {
+  const [days, setDays] = useState<DaySchedule[]>(initialDays);
   const firstAvailable = days.find((d) => d.slots.some((s) => s.available));
-
   const [selectedDate, setSelectedDate] = useState(
     firstAvailable?.date ?? days[0]?.date ?? ""
   );
   const [selectedSlot, setSelectedSlot] = useState<TimeSlot | null>(null);
-  const [confirmed, setConfirmed] = useState(false);
-  const [contactEmail, setContactEmail] = useState("");
+  const [timeZone, setTimeZone] = useState("Asia/Kolkata");
+  const [clientName, setClientName] = useState("");
+  const [clientEmail, setClientEmail] = useState("");
+  const [matterReference, setMatterReference] = useState("");
+  const [consentScheduling, setConsentScheduling] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [confirmation, setConfirmation] = useState<{
+    referenceNumber: string;
+    slotStartUtc: string;
+  } | null>(null);
 
   const activeDay = days.find((d) => d.date === selectedDate);
 
-  const handleSelectDate = (date: string) => {
-    setSelectedDate(date);
-    setSelectedSlot(null);
+  const handleConfirm = async () => {
+    if (!selectedSlot) return;
+    setError(null);
+    setSubmitting(true);
+
+    const res = await createBookingAction({
+      clientName,
+      clientEmail,
+      clientTimezone: timeZone,
+      matterReference: matterReference || undefined,
+      slotStartUtc: selectedSlot.startUtc,
+      slotEndUtc: selectedSlot.endUtc,
+      consentScheduling,
+    });
+
+    setSubmitting(false);
+
+    if (!res.ok || !res.referenceNumber || !res.slotStartUtc) {
+      setError(res.error ?? "Unable to reserve this slot.");
+      // Refresh live availability in case another visitor booked the slot concurrently
+      const refreshed = await getAvailableScheduleAction(14);
+      setDays(refreshed);
+      setSelectedSlot(null);
+      return;
+    }
+
+    setConfirmation({
+      referenceNumber: res.referenceNumber,
+      slotStartUtc: res.slotStartUtc,
+    });
   };
 
-  const handleConfirm = () => {
-    if (!selectedSlot || !contactEmail) return;
-    // Wire to booking API / mock persistence layer here.
-    console.log("Consultation booked:", { date: selectedDate, slot: selectedSlot, contactEmail });
-    setConfirmed(true);
-  };
-
-  if (confirmed && selectedSlot) {
-    const label = formatDayLabel(selectedDate);
+  if (confirmation) {
     return (
-      <motion.div
-        initial={{ opacity: 0, y: 12 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.7, ease: "easeOut" }}
-        className="flex flex-col items-center gap-4 rounded-sm border border-border-hairline bg-surface px-8 py-20 text-center"
-      >
-        <CalendarCheck className="h-10 w-10 text-chalk" strokeWidth={1.25} />
-        <h2 className="font-serif text-2xl text-chalk">
-          Consultation Confirmed
-        </h2>
-        <p className="max-w-sm text-sm leading-relaxed text-stone">
-          {label.weekday}, {label.month} {label.day} at {selectedSlot.time}.
-          A secure calendar invite has been sent to {contactEmail}.
+      <div className="border border-hairline bg-surface p-8 text-chalk sm:p-12">
+        <div className="flex items-center gap-3">
+          <CalendarCheck className="h-7 w-7 text-chalk" strokeWidth={1.5} />
+          <h2 className="font-serif text-3xl text-chalk">Slot held pending conflict clearance</h2>
+        </div>
+        <p className="mt-4 max-w-2xl text-sm leading-relaxed text-stone">
+          No substantive consultation proceeds until conflict screening is completed and approved manually. This reservation does not create an advocate-client relationship.
         </p>
-      </motion.div>
+
+        <dl className="mt-8 grid grid-cols-1 gap-4 border-y border-hairline py-6 sm:grid-cols-2">
+          <div>
+            <dt className="text-xs text-stone">Booking reference</dt>
+            <dd className="mt-1 font-mono text-base text-chalk">
+              {confirmation.referenceNumber}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-xs text-stone">Requested time ({timeZone})</dt>
+            <dd className="mt-1 text-base text-chalk">
+              {formatDateTimeInTimezone(confirmation.slotStartUtc, timeZone)}
+            </dd>
+          </div>
+        </dl>
+
+        <div className="mt-8">
+          <Button
+            variant="secondary"
+            onClick={async () => {
+              const refreshed = await getAvailableScheduleAction(14);
+              setDays(refreshed);
+              setConfirmation(null);
+              setSelectedSlot(null);
+            }}
+          >
+            Schedule another slot
+          </Button>
+        </div>
+      </div>
     );
   }
 
   return (
-    <div className="rounded-sm border border-border-hairline bg-surface p-6 sm:p-10">
-      <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-widest text-stone">
-        <ShieldCheck className="h-4 w-4" strokeWidth={1.5} />
-        Encrypted Booking — No Payment Required to Reserve
+    <div className="border border-hairline bg-surface p-6 sm:p-10">
+      <div className="flex flex-col gap-4 border-b border-hairline pb-6 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-center gap-2 text-sm text-stone">
+          <ShieldCheck className="h-4 w-4 shrink-0 text-chalk" strokeWidth={1.5} />
+          <span>
+            Times stored in UTC. Substantive consultations require prior conflict clearance.
+          </span>
+        </div>
+
+        <label className="flex items-center gap-2 text-xs text-stone">
+          <span className="shrink-0">Display zone</span>
+          <Select
+            aria-label="Display timezone"
+            value={timeZone}
+            onChange={(e) => setTimeZone(e.target.value)}
+            className="w-auto py-1.5 text-xs"
+          >
+            {TIMEZONE_OPTIONS.map((tz) => (
+              <option key={tz.value} value={tz.value}>
+                {tz.label}
+              </option>
+            ))}
+          </Select>
+        </label>
       </div>
+
+      {error && (
+        <div role="alert" className="mt-6 border border-chalk bg-ink px-4 py-3 text-sm text-chalk">
+          {error}
+        </div>
+      )}
 
       <div className="mt-8">
-        <p className="mb-3 text-xs font-medium uppercase tracking-wider text-stone">
-          Select Date
-        </p>
-        <DatePicker days={days} selectedDate={selectedDate} onSelect={handleSelectDate} />
+        <p className="mb-3 text-sm font-medium text-chalk">Select date</p>
+        <DatePicker
+          days={days}
+          selectedDate={selectedDate}
+          onSelect={(date) => {
+            setSelectedDate(date);
+            setSelectedSlot(null);
+            setError(null);
+          }}
+        />
       </div>
 
-      <div className="mt-10 border-t border-border-hairline pt-8">
-        <p className="mb-4 text-xs font-medium uppercase tracking-wider text-stone">
-          Available Times
+      <div className="mt-10 border-t border-hairline pt-8">
+        <p className="mb-4 text-sm font-medium text-chalk">
+          Available times ({timeZone})
         </p>
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={selectedDate}
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.5, ease: "easeOut" }}
-          >
-            <SlotGrid
-              slots={activeDay?.slots ?? []}
-              selectedSlotId={selectedSlot?.id ?? null}
-              onSelect={setSelectedSlot}
+        <SlotGrid
+          slots={activeDay?.slots ?? []}
+          timeZone={timeZone}
+          selectedSlotId={selectedSlot?.id ?? null}
+          onSelect={(slot) => {
+            setSelectedSlot(slot);
+            setError(null);
+          }}
+        />
+      </div>
+
+      {selectedSlot && (
+        <div className="mt-10 space-y-5 border-t border-hairline pt-8">
+          <p className="text-sm text-chalk">
+            Selected slot:{" "}
+            <span className="font-medium">
+              {formatDateTimeInTimezone(selectedSlot.startUtc, timeZone)}
+            </span>
+          </p>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <label className="block">
+              <span className="mb-1.5 block text-xs text-chalk">Full name *</span>
+              <Input
+                value={clientName}
+                onChange={(e) => setClientName(e.target.value)}
+                placeholder="Your name"
+              />
+            </label>
+            <label className="block">
+              <span className="mb-1.5 block text-xs text-chalk">Email address *</span>
+              <Input
+                type="email"
+                value={clientEmail}
+                onChange={(e) => setClientEmail(e.target.value)}
+                placeholder="name@example.com"
+              />
+            </label>
+            <label className="block">
+              <span className="mb-1.5 block text-xs text-stone">Matter reference (optional)</span>
+              <Input
+                value={matterReference}
+                onChange={(e) => setMatterReference(e.target.value)}
+                placeholder="CV-2026-XXXXXX"
+              />
+            </label>
+          </div>
+
+          <label className="flex items-start gap-3 text-sm text-chalk">
+            <input
+              type="checkbox"
+              checked={consentScheduling}
+              onChange={(e) => setConsentScheduling(e.target.checked)}
+              className="mt-1 h-4 w-4 accent-white"
             />
-          </motion.div>
-        </AnimatePresence>
-      </div>
+            <span>
+              I consent to storing this reservation request and understand that booking a slot does not create an advocate-client relationship before conflict clearance.
+            </span>
+          </label>
 
-      <AnimatePresence>
-        {selectedSlot && (
-          <motion.div
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: "auto" }}
-            exit={{ opacity: 0, height: 0 }}
-            transition={{ duration: 0.7, ease: "easeOut" }}
-            className="overflow-hidden"
-          >
-            <div className="mt-10 flex flex-col gap-4 border-t border-border-hairline pt-8 sm:flex-row sm:items-end sm:justify-between">
-              <label className="block flex-1">
-                <span className="mb-2 block text-xs font-medium uppercase tracking-wider text-stone">
-                  Confirmation Email
-                </span>
-                <input
-                  type="email"
-                  value={contactEmail}
-                  onChange={(e) => setContactEmail(e.target.value)}
-                  placeholder="you@company.com"
-                  className="w-full bg-ink border border-border-hairline px-4 py-3 text-sm text-chalk focus:outline-none focus:border-stone rounded-none sm:max-w-sm"
-                />
-              </label>
-              <button
-                type="button"
-                onClick={handleConfirm}
-                disabled={!contactEmail}
-                className="rounded-sm bg-cta px-8 py-3.5 text-sm font-semibold text-ink transition-all duration-700 ease-out hover:bg-chalk disabled:cursor-not-allowed disabled:opacity-30"
-              >
-                Confirm Consultation
-              </button>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+          <div>
+            <Button
+              onClick={handleConfirm}
+              disabled={submitting || !clientName || !clientEmail || !consentScheduling}
+            >
+              {submitting ? "Reserving..." : "Hold consultation slot"}
+            </Button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

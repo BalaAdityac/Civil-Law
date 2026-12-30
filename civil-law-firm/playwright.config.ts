@@ -1,0 +1,21 @@
+import { defineConfig, devices } from "@playwright/test";
+
+export default defineConfig({
+  testDir: "./e2e",
+  fullyParallel: true,
+  retries: process.env.CI ? 2 : 0,
+  use: {
+    baseURL: process.env.PLAYWRIGHT_BASE_URL || "http://127.0.0.1:3000",
+    trace: "on-first-retry",
+  },
+  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
+  webServer: {
+    command: "pnpm start --port 3000",
+    url: "http://127.0.0.1:3000/api/health",
+    reuseExistingServer: !process.env.CI,
+    env: {
+      ALLOW_DEMO_MODE: "true",
+      SESSION_SECRET: "playwright-test-secret-key-minimum-16-chars",
+    },
+  },
+});
