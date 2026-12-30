@@ -3,7 +3,13 @@
 import { headers } from "next/headers";
 import { grievanceRequestSchema } from "@/lib/schemas";
 import { createGrievanceRequest } from "@/lib/store";
-import { checkRateLimit, extractClientKey, isSameOriginRequest, safeLogEvent } from "@/lib/security";
+import {
+  checkRateLimit,
+  extractClientKey,
+  isSameOriginRequest,
+  safeLogEvent,
+  verifyBotToken,
+} from "@/lib/security";
 
 export interface GrievanceActionResult {
   ok: boolean;
@@ -26,11 +32,31 @@ export async function submitGrievanceRequest(rawInput: unknown): Promise<Grievan
     return { ok: false, error: parsed.error.issues[0]?.message ?? "Check your request details." };
   }
 
+  const botOk = await verifyBotToken(
+    parsed.data.turnstileToken,
+    undefined,
+    parsed.data.websiteHoneypot
+  );
+  if (!botOk) {
+    return { ok: false, error: "Verification check failed. Please retry." };
+  }
+
   try {
-    const rec = await createGrievanceRequest(parsed.data);
+    const rec = await createGrievanceRequest({
+      requestType: parsed.data.requestType,
+      requesterEmail: parsed.data.requesterEmail,
+      details: parsed.data.details,
+    });
     safeLogEvent("grievance_submitted", { route: "submitGrievanceRequest", code: parsed.data.requestType, status: 201 });
     return { ok: true, referenceNumber: rec.referenceNumber };
-  } catch {
-    return { ok: false, error: "Could not submit your request. Please try again later." };
+  } catch (err) {
+    const isUnconfigured =
+      err instanceof Error && err.message.includes("Database backend is not configured");
+    return {
+      ok: false,
+      error: isUnconfigured
+        ? "Privacy request database is not connected in this deployment yet. Configure Supabase environment variables."
+        : "Could not submit your request. Please try again later.",
+    };
   }
 }

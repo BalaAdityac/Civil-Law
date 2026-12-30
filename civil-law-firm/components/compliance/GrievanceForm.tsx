@@ -4,6 +4,7 @@ import { useState } from "react";
 import Button from "@/components/ui/Button";
 import Input from "@/components/ui/Input";
 import Select from "@/components/ui/Select";
+import TurnstileWidget from "@/components/security/TurnstileWidget";
 import { submitGrievanceRequest } from "@/app/actions/privacy";
 import type { GrievanceType } from "@/lib/types";
 
@@ -11,6 +12,9 @@ export default function GrievanceForm() {
   const [requestType, setRequestType] = useState<GrievanceType>("access");
   const [requesterEmail, setRequesterEmail] = useState("");
   const [details, setDetails] = useState("");
+  const [turnstileToken, setTurnstileToken] = useState<string | undefined>(undefined);
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
+  const [websiteHoneypot, setWebsiteHoneypot] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
@@ -18,16 +22,25 @@ export default function GrievanceForm() {
     e.preventDefault();
     setBusy(true);
     setMessage(null);
-    const res = await submitGrievanceRequest({ requestType, requesterEmail, details });
+    const res = await submitGrievanceRequest({
+      requestType,
+      requesterEmail,
+      details,
+      turnstileToken,
+      websiteHoneypot,
+    });
     setBusy(false);
     if (!res.ok) {
       setMessage(res.error ?? "Could not submit request.");
+      setTurnstileResetKey((k) => k + 1);
       return;
     }
     setMessage(
       `Request recorded under reference ${res.referenceNumber}. Legal hold obligations are checked before any erasure request is processed.`
     );
     setDetails("");
+    setWebsiteHoneypot("");
+    setTurnstileResetKey((k) => k + 1);
   };
 
   return (
@@ -42,6 +55,19 @@ export default function GrievanceForm() {
           {message}
         </div>
       )}
+
+      <div className="hidden" aria-hidden="true">
+        <label>
+          Website
+          <input
+            type="text"
+            tabIndex={-1}
+            autoComplete="off"
+            value={websiteHoneypot}
+            onChange={(e) => setWebsiteHoneypot(e.target.value)}
+          />
+        </label>
+      </div>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <label className="block">
@@ -79,6 +105,8 @@ export default function GrievanceForm() {
           className="input-base"
         />
       </label>
+
+      <TurnstileWidget onToken={setTurnstileToken} resetKey={turnstileResetKey} />
 
       <Button type="submit" disabled={busy}>
         {busy ? "Submitting..." : "Submit request"}
