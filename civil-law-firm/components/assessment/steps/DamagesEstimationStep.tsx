@@ -1,37 +1,233 @@
 "use client";
 
-import type { CivilCaseIntake } from "@/lib/types";
+import Input from "@/components/ui/Input";
+import { ALLOWED_UPLOAD_MIME_TYPES, MAX_UPLOAD_BYTES } from "@/lib/config";
+import { formatPaiseToINR } from "@/lib/types";
 
-interface DamagesEstimationProps {
-  data: CivilCaseIntake["damages"];
-  onChange: (damages: CivilCaseIntake["damages"]) => void;
+export interface DocumentDraftItem {
+  originalFilename: string;
+  mimeType: (typeof ALLOWED_UPLOAD_MIME_TYPES)[number];
+  sizeBytes: number;
 }
 
-export default function DamagesEstimationStep({ data, onChange }: DamagesEstimationProps) {
+export interface DamagesFormState {
+  principalRupees: string;
+  interestRupees: string;
+  consequentialLossRupees: string;
+  costsRupees: string;
+  consentIntakeProcessing: boolean;
+  consentConflictScreening: boolean;
+  consentDocumentStorage: boolean;
+  noAdvocateClientRelationshipAck: boolean;
+}
+
+interface Props {
+  data: DamagesFormState;
+  documents: DocumentDraftItem[];
+  onChange: (next: DamagesFormState) => void;
+  onDocumentsChange: (next: DocumentDraftItem[]) => void;
+  errors: Record<string, string>;
+}
+
+export function rupeesStringToPaise(val: string): number {
+  const num = Number(val.replace(/,/g, "").trim());
+  if (!Number.isFinite(num) || num <= 0) return 0;
+  return Math.round(num * 100);
+}
+
+export default function DamagesEstimationStep({
+  data,
+  documents,
+  onChange,
+  onDocumentsChange,
+  errors,
+}: Props) {
+  const totalPaise =
+    rupeesStringToPaise(data.principalRupees) +
+    rupeesStringToPaise(data.interestRupees) +
+    rupeesStringToPaise(data.consequentialLossRupees) +
+    rupeesStringToPaise(data.costsRupees);
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files ?? []);
+    const accepted: DocumentDraftItem[] = [];
+    for (const file of files) {
+      if (
+        file.size <= MAX_UPLOAD_BYTES &&
+        (ALLOWED_UPLOAD_MIME_TYPES as readonly string[]).includes(file.type)
+      ) {
+        accepted.push({
+          originalFilename: file.name,
+          mimeType: file.type as DocumentDraftItem["mimeType"],
+          sizeBytes: file.size,
+        });
+      }
+    }
+    onDocumentsChange([...documents, ...accepted].slice(0, 5));
+    e.target.value = "";
+  };
+
   return (
     <div className="space-y-6">
-      <h3 className="font-serif text-xl text-chalk">Monetary Exposure Scale</h3>
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <div>
-          <label className="block text-xs uppercase tracking-wider text-stone mb-2">Estimated Amount Value</label>
-          <input
+      <div>
+        <h2 className="font-serif text-2xl text-chalk">Estimated claim value and consent</h2>
+        <p className="mt-1 text-sm text-stone">
+          Enter estimated figures in INR. All monetary values are stored strictly as integer paise on the server to prevent rounding drift.
+        </p>
+      </div>
+
+      <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+        <label className="block">
+          <span className="mb-1.5 block text-sm text-chalk">Principal amount (INR)</span>
+          <Input
             type="number"
-            value={data.estimatedAmount}
-            onChange={(e) => onChange({ ...data, estimatedAmount: Number(e.target.value) })}
-            placeholder="500000"
-            className="w-full bg-ink border border-border-hairline px-4 py-3 text-sm text-chalk focus:outline-none focus:border-stone rounded-none"
+            min="0"
+            step="0.01"
+            value={data.principalRupees}
+            onChange={(e) => onChange({ ...data, principalRupees: e.target.value })}
+            placeholder="0"
           />
-        </div>
-        <div>
-          <label className="block text-xs uppercase tracking-wider text-stone mb-2">Damages Type Classification</label>
+        </label>
+
+        <label className="block">
+          <span className="mb-1.5 block text-sm text-chalk">Interest claimed (INR)</span>
+          <Input
+            type="number"
+            min="0"
+            step="0.01"
+            value={data.interestRupees}
+            onChange={(e) => onChange({ ...data, interestRupees: e.target.value })}
+            placeholder="0"
+          />
+        </label>
+
+        <label className="block">
+          <span className="mb-1.5 block text-sm text-chalk">Consequential loss (INR)</span>
+          <Input
+            type="number"
+            min="0"
+            step="0.01"
+            value={data.consequentialLossRupees}
+            onChange={(e) =>
+              onChange({ ...data, consequentialLossRupees: e.target.value })
+            }
+            placeholder="0"
+          />
+        </label>
+
+        <label className="block">
+          <span className="mb-1.5 block text-sm text-chalk">Legal costs estimate (INR)</span>
+          <Input
+            type="number"
+            min="0"
+            step="0.01"
+            value={data.costsRupees}
+            onChange={(e) => onChange({ ...data, costsRupees: e.target.value })}
+            placeholder="0"
+          />
+        </label>
+      </div>
+
+      <div className="flex items-center justify-between border border-hairline bg-ink px-5 py-4">
+        <span className="text-sm text-stone">Estimated total exposure</span>
+        <span className="font-serif text-2xl text-chalk">{formatPaiseToINR(totalPaise)}</span>
+      </div>
+
+      <div className="space-y-3 border-t border-hairline pt-6">
+        <label className="block">
+          <span className="mb-1.5 block text-sm text-chalk">
+            Supporting document metadata (optional, PDF/DOCX/PNG/JPG/TXT, max 10 MB)
+          </span>
           <input
-            type="text"
-            value={data.damagesType}
-            onChange={(e) => onChange({ ...data, damagesType: e.target.value as any })}
-            placeholder="property, economic, non-economic, punitive, unspecified"
-            className="w-full bg-ink border border-border-hairline px-4 py-3 text-sm text-chalk focus:outline-none focus:border-stone rounded-none"
+            type="file"
+            multiple
+            accept=".pdf,.png,.jpg,.jpeg,.docx,.txt"
+            onChange={handleFileChange}
+            className="block w-full border border-hairline bg-ink px-4 py-3 text-sm text-stone file:mr-4 file:border-0 file:bg-cta file:px-3 file:py-1 file:text-xs file:font-medium file:text-ink"
           />
-        </div>
+          <span className="mt-1.5 block text-xs text-stone">
+            Binary uploads move to private, malware-scanned Supabase Storage with expiring signed URLs once production storage is connected.
+          </span>
+        </label>
+        {documents.length > 0 && (
+          <ul className="space-y-1 text-xs text-chalk">
+            {documents.map((d, i) => (
+              <li key={`${d.originalFilename}-${i}`} className="flex items-center justify-between border border-hairline bg-ink px-3 py-2">
+                <span className="truncate">{d.originalFilename}</span>
+                <button
+                  type="button"
+                  className="ml-3 text-stone hover:text-chalk"
+                  onClick={() => onDocumentsChange(documents.filter((_, idx) => idx !== i))}
+                >
+                  Remove
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      <div className="space-y-3 border-t border-hairline pt-6">
+        <h3 className="text-sm font-medium text-chalk">Notices and itemised consent (DPDP Act readiness)</h3>
+
+        <label className="flex items-start gap-3 text-sm text-chalk">
+          <input
+            type="checkbox"
+            checked={data.consentIntakeProcessing}
+            onChange={(e) =>
+              onChange({ ...data, consentIntakeProcessing: e.target.checked })
+            }
+            className="mt-1 h-4 w-4 accent-white"
+          />
+          <span>I consent to processing these details for preliminary intake triage. *</span>
+        </label>
+        {errors.consentIntakeProcessing && (
+          <p className="text-xs text-chalk">{errors.consentIntakeProcessing}</p>
+        )}
+
+        <label className="flex items-start gap-3 text-sm text-chalk">
+          <input
+            type="checkbox"
+            checked={data.consentConflictScreening}
+            onChange={(e) =>
+              onChange({ ...data, consentConflictScreening: e.target.checked })
+            }
+            className="mt-1 h-4 w-4 accent-white"
+          />
+          <span>I consent to screening named parties for potential conflicts of interest. *</span>
+        </label>
+        {errors.consentConflictScreening && (
+          <p className="text-xs text-chalk">{errors.consentConflictScreening}</p>
+        )}
+
+        <label className="flex items-start gap-3 text-sm text-stone">
+          <input
+            type="checkbox"
+            checked={data.consentDocumentStorage}
+            onChange={(e) =>
+              onChange({ ...data, consentDocumentStorage: e.target.checked })
+            }
+            className="mt-1 h-4 w-4 accent-white"
+          />
+          <span>I consent to storing attached document metadata/files in private encrypted storage if provided.</span>
+        </label>
+
+        <label className="flex items-start gap-3 border border-hairline bg-ink p-4 text-sm text-chalk">
+          <input
+            type="checkbox"
+            checked={data.noAdvocateClientRelationshipAck}
+            onChange={(e) =>
+              onChange({ ...data, noAdvocateClientRelationshipAck: e.target.checked })
+            }
+            className="mt-1 h-4 w-4 accent-white"
+          />
+          <span>
+            I acknowledge that submitting this form does not create an advocate-client relationship or obligate the office to accept the matter. *
+          </span>
+        </label>
+        {errors.noAdvocateClientRelationshipAck && (
+          <p className="text-xs text-chalk">{errors.noAdvocateClientRelationshipAck}</p>
+        )}
       </div>
     </div>
   );

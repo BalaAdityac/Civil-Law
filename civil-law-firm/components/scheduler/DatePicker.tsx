@@ -12,7 +12,7 @@ interface Props {
 
 export default function DatePicker({ days, selectedDate, onSelect }: Props) {
   return (
-    <div className="flex gap-3 overflow-x-auto pb-2">
+    <div className="flex gap-3 overflow-x-auto pb-2" role="tablist" aria-label="Available dates">
       {days.map((day) => {
         const { weekday, day: dayNum, month } = formatDayLabel(day.date);
         const availableCount = day.slots.filter((s) => s.available).length;
@@ -22,29 +22,22 @@ export default function DatePicker({ days, selectedDate, onSelect }: Props) {
           <button
             key={day.date}
             type="button"
+            role="tab"
+            aria-selected={isSelected}
             onClick={() => onSelect(day.date)}
             disabled={availableCount === 0}
             className={cn(
-              "flex min-w-[84px] flex-col items-center gap-1 rounded-sm border px-4 py-4 transition-all duration-700 ease-out",
+              "flex min-w-[88px] flex-col items-center gap-1 border px-4 py-3.5 transition-colors",
               isSelected
-                ? "border-white bg-white text-black"
-                : "border-hairline text-stone hover:border-chalk hover:text-chalk",
-              availableCount === 0 && "cursor-not-allowed opacity-30"
+                ? "border-white bg-white text-ink"
+                : "border-hairline bg-ink text-stone hover:border-chalk hover:text-chalk",
+              availableCount === 0 && "cursor-not-allowed opacity-50"
             )}
           >
-            <span className="text-[10px] font-semibold uppercase tracking-widest">
-              {weekday}
-            </span>
-            <span className="font-serif text-2xl">{dayNum}</span>
-            <span className="text-[10px] uppercase tracking-widest">
-              {month}
-            </span>
-            <span
-              className={cn(
-                "mt-1 text-[10px]",
-                isSelected ? "text-black/60" : "text-stone/70"
-              )}
-            >
+            <span className="text-xs font-medium">{weekday}</span>
+            <span className="font-serif text-2xl leading-none">{dayNum}</span>
+            <span className="text-xs">{month}</span>
+            <span className={cn("mt-1 text-xs", isSelected ? "text-ink" : "text-stone")}>
               {availableCount} open
             </span>
           </button>

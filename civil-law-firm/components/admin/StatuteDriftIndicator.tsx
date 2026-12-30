@@ -1,16 +1,25 @@
-"use client";
+import { AlertTriangle, Clock } from "lucide-react";
 
-import { AlertTriangle } from "lucide-react";
-
-export default function StatuteDriftIndicator({ daysRemaining }: { daysRemaining: number }) {
-  const isCritical = daysRemaining <= 30;
-  
-  if (!isCritical) return <span className="text-stone">{daysRemaining} days</span>;
+export default function StatuteDriftIndicator({
+  computedDate,
+  needsManualReview,
+}: {
+  computedDate: string | null;
+  needsManualReview: boolean;
+}) {
+  if (needsManualReview || !computedDate) {
+    return (
+      <span className="inline-flex items-center gap-1.5 text-xs text-chalk">
+        <AlertTriangle className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />
+        Review required
+      </span>
+    );
+  }
 
   return (
-    <span className="flex items-center gap-1.5 text-red-400 font-medium text-xs uppercase tracking-wider">
-      <AlertTriangle className="h-3.5 w-3.5" />
-      CRITICAL DRIFT ({daysRemaining}d)
+    <span className="inline-flex items-center gap-1.5 font-mono text-xs text-stone">
+      <Clock className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />
+      {computedDate}
     </span>
   );
 }

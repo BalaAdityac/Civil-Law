@@ -1,71 +1,47 @@
-# Premium Monochrome Civil Law Firm Platform
+# Civil Law Platform
 
-An elite Next.js full-stack platform engineered for premium corporate civil law firms. Built with an authoritative, high-contrast courtroom monochrome visual identity (Lawyer dress code inspired) leveraging cutting-edge web architecture paradigms.
+Next.js 16 (`16.5.3`) App Router, TypeScript strict, Tailwind CSS v4, Zod, Supabase (`ap-south-1` Mumbai target), Vitest, and Playwright.
 
-## 🚀 Architectural Blueprint
+> **Important:** Placeholder legal rules, advocate profiles, and compliance notices are explicitly flagged `NEEDS_ADVOCATE_REVIEW` or `NEEDS_COUNSEL_SIGN_OFF`. Do not process real client data until Section 1 sign-offs, Supabase provisioning, MFA, DPDP notices, and independent security testing are complete.
 
-The codebase maps directly to a high-efficiency modular framework structure:
+## Architecture Overview
 
-```text
-src/
-├── app/
-│   ├── layout.tsx                # Module 1: Root Shell Framework & Global Providers
-│   ├── page.tsx                  # Module 2: The Civil Vault (Hero Statement & Practice Grid)
-│   ├── globals.css               # Tailwind CSS v4 Architecture Configuration Core
-│   ├── assessment/
-│   │   └── page.tsx              # Module 3: Automated Case Assessment Portal
-│   ├── schedule/
-│   │   └── page.tsx              # Module 4: Secure Consultation Scheduler Matrix
-│   └── admin/
-│       ├── layout.tsx            # Executive Dashboard Context Shell 
-│       └── dashboard/
-│           └── page.tsx          # Module 5: Case Filing & Conflict Tracker Dashboard
-│
-├── components/
-│   ├── layout/                   # Global structural framework headers and footers
-│   ├── home/                     # Landing presentation view sections
-│   ├── assessment/               # Interactive dynamic multi-step application systems
-│   ├── scheduler/                # Live reservation time matrix interfaces
-│   ├── admin/                    # Management tables, security tags, and priority indices
-│   └── ui/                       # Clean, stateless low-level structural primitive tokens
-│
-└── lib/
-    ├── utils.ts                  # Class merge compilation utilities
-    ├── types.ts                  # Strict domain data interface bindings
-    └── mock-data.ts              # Live operational datasets for fast prototyping
-```
+- **Public factual pages (BCI Rule 36 compliant):** `/`, `/practice-areas/[slug]`, `/about`, `/advocates`, `/contact`, `/privacy`, `/terms`
+- **Entry disclaimer:** Bar Council of India Rule 36 unprompted-visitor confirmation dialog (`components/compliance/BciDisclaimerModal.tsx`)
+- **Case Assessment Portal (`/assessment`, `noindex`):** Multi-step intake with shared Zod schemas, local draft save/restore, parties/aliases/directors/related entities, Limitation Act timeline events, integer-paise damages (`INR * 100`), document metadata staging, itemised DPDP consent, and mandatory no-relationship acknowledgement.
+- **Consultation Scheduler (`/schedule`, `noindex`):** Live availability source, UTC storage with IST or visitor timezone display, approved court-holiday exclusion, overlap prevention (DB GiST exclusion constraint in Postgres), and mandatory conflict-clearance hold.
+- **Internal Admin Portal (`/admin`, `noindex`):** Server-verified auth with Supabase Auth + TOTP MFA (`aal2`) and role-based access (`partner`, `associate`, `clerk`), search/filter/sort/pagination, matter detail view, manual conflict decisions, partner-only limitation overrides with recorded reasons, append-only audit logs, and CSV export with formula-injection protection.
+- **Scheduled jobs & health:** `POST /api/cron/recalculate` (daily `CRON_SECRET`-protected limitation recalculation via `vercel.json`) and `GET /api/health`.
+- **Database schema & RLS:** `supabase/migrations/20261229000100_init_civil_law_schema.sql` (forced RLS, non-exposed `private` schema helpers, append-only audit log trigger, GiST double-booking exclusion, private `matter-documents` storage bucket).
 
-## ✨ Core Application Capabilities
+## Project Skills Installed (`.agents/skills/`)
 
-* **Courtroom Aesthetic Paradigm:** Absolute premium ink-black backgrounds (`#080808`), raised card surfaces (`#121212`), hairline borders, and stark chalk-white text emphasizing symmetrical grid structural layouts.
-* **Intelligent Case Assessment Portal:** A multi-step structured client onboarding interface integrating contract data capture, historical conflict check analysis pipelines, and exposure assessment tracking.
-* **Automated Conflict-Check Analysis:** Integrated risk warning indicators flagging overlapping entity profiles dynamically before cases reach administrative data arrays.
-* **Executive Administration Dashboard:** Clean analytical view tracking structural litigation datasets, case timeline priorities, and immediate warnings for expiring local statutes of limitation.
+Installed locally per `SETUP.md`:
+- `vercel-labs/agent-skills` (including `vercel-react-best-practices`, `web-design-guidelines`, etc.)
+- `supabase/agent-skills` (`supabase`, `supabase-postgres-best-practices`)
+- `anthropics/skills` (`frontend-design`)
 
-## ⚙️ Quick Installation Framework
+See `.agents/mcp_config.json` for project-local MCP configuration template (replace `YOUR_DEV_PROJECT_REF` before connecting Supabase MCP in read-only mode).
 
-### 1. Provision Node Modules Dependencies
-Ensure you use `pnpm` to download packages cleanly according to workspace locks:
+## Development & Verification
+
 ```bash
 pnpm install
-```
-
-### 2. Launch Local Optimization Server
-Instantiate the local Next.js compilation engine:
-```bash
+cp .env.example .env.local   # Keep ALLOW_DEMO_MODE=true only for local dev with synthetic data
 pnpm dev
 ```
-Open [http://localhost:3000](http://localhost:3000) inside your web browser to interact with the system interface.
 
-### 3. Execution Production Distribution Build
-Compile highly optimized production assets ready for continuous deployment deployment infrastructures:
+Verify changes:
 ```bash
+pnpm typecheck
+pnpm lint
+pnpm test
 pnpm build
-pnpm start
+pnpm test:e2e                # Requires Playwright Chromium installed
 ```
 
-## 🌐 Cloud Deployment Architecture
+## Documentation
 
-This framework is optimized to deploy cleanly to **Vercel**. 
-- The project implements a `.vercelignore` standard to skip out global package runtime conflicts (`requirements.txt`) when deploying backend interfaces.
-- Framework presets configure automatically to output edge production nodes seamlessly on every automated git push trigger.
+- [Compliance & Launch Checklist](docs/COMPLIANCE_AND_LAUNCH_CHECKLIST.md)
+- [Operations Runbook](docs/OPERATIONS_RUNBOOK.md)
+- [AGENTS.md](AGENTS.md)

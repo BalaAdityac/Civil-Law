@@ -1,72 +1,60 @@
 import Link from "next/link";
 import { Scale } from "lucide-react";
-
-const FOOTER_LINKS = [
-  {
-    heading: "Practice",
-    items: [
-      { label: "Contractual Disputes", href: "/#practice-areas" },
-      { label: "Property & Land Tenure", href: "/#practice-areas" },
-      { label: "Torts & Liability", href: "/#practice-areas" },
-      { label: "Corporate Litigation", href: "/#practice-areas" },
-    ],
-  },
-  {
-    heading: "Firm",
-    items: [
-      { label: "Case Assessment", href: "/assessment" },
-      { label: "Schedule Consultation", href: "/schedule" },
-    ],
-  },
-];
+import { FIRM_CONFIG, PRACTICE_AREAS_META } from "@/lib/config";
 
 export default function Footer() {
   return (
     <footer className="border-t border-hairline bg-ink">
-      <div className="mx-auto max-w-7xl px-6 py-16 lg:px-10">
-        <div className="grid grid-cols-1 gap-12 md:grid-cols-4">
-          <div className="md:col-span-2">
-            <div className="flex items-center gap-3">
-              <Scale className="h-6 w-6 text-chalk" strokeWidth={1.5} />
-              <span className="font-serif text-lg text-chalk">
-                Vantage &amp; Cross Civil Law
-              </span>
+      <div className="mx-auto max-w-7xl px-6 py-14 lg:px-10">
+        <div className="grid grid-cols-1 gap-10 md:grid-cols-4">
+          <div className="md:col-span-1">
+            <div className="flex items-center gap-2.5 text-chalk">
+              <Scale className="h-5 w-5" strokeWidth={1.5} />
+              <span className="font-serif text-base">{FIRM_CONFIG.shortName}</span>
             </div>
-            <p className="mt-4 max-w-sm text-sm leading-relaxed text-stone">
-              Authoritative civil counsel across contractual, property, tort,
-              and corporate litigation matters.
+            <p className="mt-3 text-sm leading-relaxed text-stone">
+              Factual information regarding civil litigation practice in {FIRM_CONFIG.city}, {FIRM_CONFIG.country}.
             </p>
           </div>
 
-          {FOOTER_LINKS.map((col) => (
-            <div key={col.heading}>
-              <h3 className="text-xs font-semibold uppercase tracking-widest text-stone">
-                {col.heading}
-              </h3>
-              <ul className="mt-4 space-y-3">
-                {col.items.map((item) => (
-                  <li key={item.label}>
-                    <Link
-                      href={item.href}
-                      className="text-sm text-stone transition-colors duration-700 ease-out hover:text-chalk"
-                    >
-                      {item.label}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
+          <div>
+            <h2 className="text-sm font-medium text-chalk">Practice areas</h2>
+            <ul className="mt-3 space-y-2 text-sm text-stone">
+              {PRACTICE_AREAS_META.map((area) => (
+                <li key={area.slug}>
+                  <Link href={`/practice-areas/${area.slug}`} className="hover:text-chalk">
+                    {area.shortTitle}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          <div>
+            <h2 className="text-sm font-medium text-chalk">Office</h2>
+            <ul className="mt-3 space-y-2 text-sm text-stone">
+              <li><Link href="/about" className="hover:text-chalk">About</Link></li>
+              <li><Link href="/advocates" className="hover:text-chalk">Advocates</Link></li>
+              <li><Link href="/contact" className="hover:text-chalk">Contact</Link></li>
+              <li><Link href="/assessment" className="hover:text-chalk">Case Assessment</Link></li>
+              <li><Link href="/schedule" className="hover:text-chalk">Consultation Scheduler</Link></li>
+            </ul>
+          </div>
+
+          <div>
+            <h2 className="text-sm font-medium text-chalk">Notices</h2>
+            <ul className="mt-3 space-y-2 text-sm text-stone">
+              <li><Link href="/privacy" className="hover:text-chalk">Privacy &amp; DPDP Notice</Link></li>
+              <li><Link href="/terms" className="hover:text-chalk">Terms &amp; Legal Disclaimer</Link></li>
+              <li><Link href="/admin/login" className="hover:text-chalk">Staff sign in</Link></li>
+            </ul>
+          </div>
         </div>
 
-        <div className="mt-16 flex flex-col items-start justify-between gap-4 border-t border-hairline pt-8 md:flex-row md:items-center">
-          <p className="text-xs text-stone">
-            © {new Date().getFullYear()} Vantage &amp; Cross Civil Law. All
-            rights reserved.
-          </p>
-          <p className="text-xs text-stone">
-            Attorney Advertising. Prior results do not guarantee a similar
-            outcome.
+        <div className="mt-12 flex flex-col items-start justify-between gap-3 border-t border-hairline pt-6 text-xs text-stone md:flex-row md:items-center">
+          <p>© {new Date().getFullYear()} {FIRM_CONFIG.name}.</p>
+          <p>
+            Informational website only (Bar Council of India Rule 36). Submitting a form creates no advocate-client relationship.
           </p>
         </div>
       </div>

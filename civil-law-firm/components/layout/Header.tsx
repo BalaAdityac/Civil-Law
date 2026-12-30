@@ -3,91 +3,87 @@
 import Link from "next/link";
 import { useState } from "react";
 import { Menu, X, Scale } from "lucide-react";
-import { motion, AnimatePresence } from "framer-motion";
-import { cn } from "@/lib/utils";
+import { FIRM_CONFIG } from "@/lib/config";
 
 const NAV_LINKS = [
   { label: "Practice Areas", href: "/#practice-areas" },
+  { label: "Advocates", href: "/advocates" },
+  { label: "About", href: "/about" },
+  { label: "Contact", href: "/contact" },
   { label: "Case Assessment", href: "/assessment" },
-  { label: "Schedule Consultation", href: "/schedule" },
 ];
 
 export default function Header() {
   const [open, setOpen] = useState(false);
 
   return (
-    <header className="sticky top-0 z-50 border-b border-border-hairline bg-ink/90 backdrop-blur-md">
-      <div className="mx-auto flex h-20 max-w-7xl items-center justify-between px-6 lg:px-10">
-        <Link href="/" className="flex items-center gap-3">
-          <Scale className="h-6 w-6 text-chalk" strokeWidth={1.5} />
-          <span className="font-serif text-lg tracking-tight text-chalk">
-            Vantage <span className="text-stone">&amp;</span> Cross
-          </span>
+    <header className="sticky top-0 z-40 border-b border-hairline bg-ink/95 backdrop-blur-sm">
+      <a href="#main-content" className="skip-link">
+        Skip to main content
+      </a>
+      <div className="mx-auto flex h-18 max-w-7xl items-center justify-between px-6 lg:px-10">
+        <Link href="/" className="flex items-center gap-2.5 text-chalk">
+          <Scale className="h-5 w-5 text-chalk" strokeWidth={1.5} />
+          <span className="font-serif text-lg tracking-tight">{FIRM_CONFIG.shortName}</span>
         </Link>
 
-        <nav className="hidden items-center gap-10 md:flex">
+        <nav aria-label="Primary navigation" className="hidden items-center gap-7 lg:flex">
           {NAV_LINKS.map((link) => (
             <Link
               key={link.href}
               href={link.href}
-              className="text-sm font-medium text-stone transition-colors duration-700 ease-out hover:text-chalk"
+              className="text-sm text-stone transition-colors hover:text-chalk"
             >
               {link.label}
             </Link>
           ))}
-          {/* Text color changed to text-ink for high contrast against the solid cta fill */}
           <Link
             href="/schedule"
-            className={cn(
-              "rounded-sm bg-cta px-5 py-2.5 text-sm font-semibold text-ink",
-              "transition-all duration-700 ease-out hover:bg-chalk"
-            )}
+            className="bg-cta px-4 py-2 text-sm font-medium text-ink transition-colors hover:bg-chalk/90"
           >
-            Request Counsel
+            Consultation Scheduler
           </Link>
         </nav>
 
         <button
+          type="button"
           onClick={() => setOpen((v) => !v)}
-          className="text-chalk md:hidden"
+          className="p-2 text-chalk lg:hidden"
+          aria-expanded={open}
+          aria-controls="mobile-nav"
           aria-label="Toggle navigation menu"
         >
-          {open ? <X className="h-6 w-6" /> : <Menu className="h-6 w-6" />}
+          {open ? <X className="h-5 w-5" strokeWidth={1.5} /> : <Menu className="h-5 w-5" strokeWidth={1.5} />}
         </button>
       </div>
 
-      <AnimatePresence>
-        {open && (
-          <motion.nav
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: "auto", opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            transition={{ duration: 0.7, ease: "easeOut" }}
-            className="overflow-hidden border-t border-border-hairline bg-surface md:hidden"
-          >
-            <div className="flex flex-col gap-1 px-6 py-6">
-              {NAV_LINKS.map((link) => (
-                <Link
-                  key={link.href}
-                  href={link.href}
-                  onClick={() => setOpen(false)}
-                  className="py-3 text-sm font-medium text-stone transition-colors duration-700 ease-out hover:text-chalk"
-                >
-                  {link.label}
-                </Link>
-              ))}
-              {/* Mobile button variant text color also shifted to text-ink */}
+      {open && (
+        <nav
+          id="mobile-nav"
+          aria-label="Mobile navigation"
+          className="border-t border-hairline bg-surface lg:hidden"
+        >
+          <div className="flex flex-col px-6 py-4">
+            {NAV_LINKS.map((link) => (
               <Link
-                href="/schedule"
+                key={link.href}
+                href={link.href}
                 onClick={() => setOpen(false)}
-                className="mt-3 rounded-sm bg-cta px-5 py-3 text-center text-sm font-semibold text-ink transition-all duration-700 ease-out hover:bg-chalk"
+                className="border-b border-hairline py-3 text-sm text-stone hover:text-chalk"
               >
-                Request Counsel
+                {link.label}
               </Link>
-            </div>
-          </motion.nav>
-        )}
-      </AnimatePresence>
+            ))}
+            <Link
+              href="/schedule"
+              onClick={() => setOpen(false)}
+              className="mt-4 bg-cta px-4 py-2.5 text-center text-sm font-medium text-ink"
+            >
+              Consultation Scheduler
+            </Link>
+          </div>
+        </nav>
+      )}
     </header>
   );
 }

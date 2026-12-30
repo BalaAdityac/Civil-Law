@@ -2,19 +2,20 @@
 
 import { Clock } from "lucide-react";
 import { cn } from "@/lib/utils";
-import type { TimeSlot } from "@/lib/scheduler";
+import { formatSlotInTimezone, type TimeSlot } from "@/lib/scheduler";
 
 interface Props {
   slots: TimeSlot[];
+  timeZone: string;
   selectedSlotId: string | null;
   onSelect: (slot: TimeSlot) => void;
 }
 
-export default function SlotGrid({ slots, selectedSlotId, onSelect }: Props) {
+export default function SlotGrid({ slots, timeZone, selectedSlotId, onSelect }: Props) {
   if (slots.length === 0) {
     return (
-      <div className="rounded-sm border border-dashed border-hairline p-10 text-center text-sm text-stone">
-        No slots configured for this date.
+      <div className="border border-dashed border-hairline p-8 text-center text-sm text-stone">
+        No slots available for this date.
       </div>
     );
   }
@@ -23,6 +24,7 @@ export default function SlotGrid({ slots, selectedSlotId, onSelect }: Props) {
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
       {slots.map((slot) => {
         const isSelected = slot.id === selectedSlotId;
+        const label = formatSlotInTimezone(slot.startUtc, timeZone);
 
         return (
           <button
@@ -31,16 +33,16 @@ export default function SlotGrid({ slots, selectedSlotId, onSelect }: Props) {
             disabled={!slot.available}
             onClick={() => onSelect(slot)}
             className={cn(
-              "flex items-center justify-center gap-2 rounded-sm border px-4 py-3.5 text-sm font-medium transition-all duration-700 ease-out",
+              "flex items-center justify-center gap-2 border px-4 py-3 text-sm font-medium transition-colors",
               isSelected
-                ? "border-white bg-white text-black"
-                : "border-hairline text-chalk hover:border-chalk",
+                ? "border-white bg-white text-ink"
+                : "border-hairline bg-ink text-chalk hover:border-chalk",
               !slot.available &&
-                "cursor-not-allowed border-hairline/50 text-stone/40 line-through"
+                "cursor-not-allowed border-hairline text-stone line-through opacity-60"
             )}
           >
             <Clock className="h-3.5 w-3.5" strokeWidth={1.5} />
-            {slot.time}
+            <span>{label}</span>
           </button>
         );
       })}
