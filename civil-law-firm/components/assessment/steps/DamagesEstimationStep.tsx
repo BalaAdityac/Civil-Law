@@ -31,6 +31,7 @@ interface Props {
   onChange: (next: DamagesFormState) => void;
   onDocumentsChange: (next: DocumentDraftItem[]) => void;
   errors: Record<string, string>;
+  turnstileResetKey?: number;
 }
 
 export function rupeesStringToPaise(val: string): number {
@@ -45,6 +46,7 @@ export default function DamagesEstimationStep({
   onChange,
   onDocumentsChange,
   errors,
+  turnstileResetKey = 0,
 }: Props) {
   const [fileWarning, setFileWarning] = useState<string | null>(null);
 
@@ -268,6 +270,7 @@ export default function DamagesEstimationStep({
 
       <TurnstileWidget
         onToken={(token) => onChange({ ...data, turnstileToken: token })}
+        resetKey={turnstileResetKey}
       />
     </div>
   );

@@ -23,6 +23,7 @@ export default function LoginForm({
   const [mfaRequired, setMfaRequired] = useState(false);
   const [totpCode, setTotpCode] = useState("");
   const [turnstileToken, setTurnstileToken] = useState<string | undefined>(undefined);
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
 
   const handlePasswordLogin = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -34,6 +35,7 @@ export default function LoginForm({
     setLoading(false);
     if (!res.ok) {
       setError(res.error ?? "Authentication failed.");
+      setTurnstileResetKey((k) => k + 1);
       return;
     }
     if (res.mfaRequired) {
@@ -141,7 +143,7 @@ export default function LoginForm({
             <span className="mb-1.5 block text-sm text-chalk">Password</span>
             <Input name="password" type="password" required autoComplete="current-password" />
           </label>
-          <TurnstileWidget onToken={setTurnstileToken} />
+          <TurnstileWidget onToken={setTurnstileToken} resetKey={turnstileResetKey} />
           <Button type="submit" disabled={loading} className="w-full">
             {loading ? "Signing in..." : "Sign in with MFA"}
           </Button>

@@ -200,4 +200,12 @@ describe("static security posture audit", () => {
     expect(sqlNoComments).toContain("bookings_no_overlap_active");
     expect(sqlNoComments).toContain("prevent_audit_log_mutation");
   });
+
+  it("keeps Turnstile env var names aligned in .env.example", () => {
+    const envExample = fs.readFileSync(path.join(ROOT, ".env.example"), "utf8");
+    expect(envExample).toContain("NEXT_PUBLIC_TURNSTILE_SITE_KEY=");
+    expect(envExample).toContain("TURNSTILE_SECRET_KEY=");
+    expect(envExample).toContain("REQUIRE_TURNSTILE=");
+    expect(envExample).not.toContain("NEXT_PUBLIC_TURNSTILE_SECRET_KEY");
+  });
 });

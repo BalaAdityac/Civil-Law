@@ -15,6 +15,7 @@ declare global {
           "error-callback"?: () => void;
         }
       ) => string;
+      reset?: (widgetId: string) => void;
       remove?: (widgetId: string) => void;
     };
   }
@@ -22,15 +23,18 @@ declare global {
 
 /**
  * Renders Cloudflare Turnstile ONLY when NEXT_PUBLIC_TURNSTILE_SITE_KEY is configured.
- * Silently returns null when Turnstile is not yet provisioned.
+ * Supports `resetKey` so single-use tokens are refreshed after a failed submission attempt.
  */
 export default function TurnstileWidget({
   onToken,
+  resetKey = 0,
 }: {
   onToken: (token: string | undefined) => void;
+  resetKey?: number;
 }) {
   const siteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const widgetIdRef = useRef<string | undefined>(undefined);
   const onTokenRef = useRef(onToken);
 
   useEffect(() => {
@@ -40,12 +44,11 @@ export default function TurnstileWidget({
   useEffect(() => {
     if (!siteKey || !containerRef.current) return;
 
-    let widgetId: string | undefined;
     let cancelled = false;
 
     const mount = () => {
       if (cancelled || !containerRef.current || !window.turnstile) return;
-      widgetId = window.turnstile.render(containerRef.current, {
+      widgetIdRef.current = window.turnstile.render(containerRef.current, {
         sitekey: siteKey,
         theme: "dark",
         callback: (token) => onTokenRef.current(token),
@@ -74,15 +77,28 @@ export default function TurnstileWidget({
 
     return () => {
       cancelled = true;
-      if (widgetId && window.turnstile?.remove) {
+      if (widgetIdRef.current && window.turnstile?.remove) {
         try {
-          window.turnstile.remove(widgetId);
+          window.turnstile.remove(widgetIdRef.current);
         } catch {
           // ignore
         }
+        widgetIdRef.current = undefined;
       }
     };
   }, [siteKey]);
+
+  useEffect(() => {
+    if (resetKey === 0) return;
+    onTokenRef.current(undefined);
+    if (widgetIdRef.current && window.turnstile?.reset) {
+      try {
+        window.turnstile.reset(widgetIdRef.current);
+      } catch {
+        // ignore
+      }
+    }
+  }, [resetKey]);
 
   if (!siteKey) return null;
   return <div ref={containerRef} className="min-h-[65px]" />;

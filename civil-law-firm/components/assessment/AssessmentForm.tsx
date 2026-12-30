@@ -108,6 +108,7 @@ export default function AssessmentForm() {
   const [serverError, setServerError] = useState<string | null>(null);
   const [draftNotice, setDraftNotice] = useState<string | null>(null);
   const [draftDismissed, setDraftDismissed] = useState(false);
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<{
     referenceNumber: string;
@@ -270,6 +271,7 @@ export default function AssessmentForm() {
 
     if (!res.ok || !res.referenceNumber) {
       setServerError(res.error ?? "Submission failed. Please check your entries.");
+      setTurnstileResetKey((k) => k + 1);
       return;
     }
 
@@ -443,6 +445,7 @@ export default function AssessmentForm() {
             }}
             onDocumentsChange={setDocuments}
             errors={errors}
+            turnstileResetKey={turnstileResetKey}
           />
         )}
       </div>
