@@ -32,6 +32,7 @@ export default function SchedulerBoard({ initialDays }: { initialDays: DaySchedu
   const [matterReference, setMatterReference] = useState("");
   const [consentScheduling, setConsentScheduling] = useState(false);
   const [turnstileToken, setTurnstileToken] = useState<string | undefined>(undefined);
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
   const [websiteHoneypot, setWebsiteHoneypot] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -63,6 +64,7 @@ export default function SchedulerBoard({ initialDays }: { initialDays: DaySchedu
 
     if (!res.ok || !res.referenceNumber || !res.slotStartUtc) {
       setError(res.error ?? "Unable to reserve this slot.");
+      setTurnstileResetKey((k) => k + 1);
       try {
         const refreshed = await getAvailableScheduleAction(14);
         setDays(refreshed);
@@ -256,7 +258,7 @@ export default function SchedulerBoard({ initialDays }: { initialDays: DaySchedu
             </span>
           </label>
 
-          <TurnstileWidget onToken={setTurnstileToken} />
+          <TurnstileWidget onToken={setTurnstileToken} resetKey={turnstileResetKey} />
 
           <div>
             <Button

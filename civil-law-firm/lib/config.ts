@@ -18,7 +18,7 @@ export const FIRM_CONFIG = {
   contactEmail: process.env.NEXT_PUBLIC_FIRM_EMAIL || "intake@example-firm.invalid",
   grievanceOfficerEmail:
     process.env.NEXT_PUBLIC_GRIEVANCE_OFFICER_EMAIL || "grievance@example-firm.invalid",
-  siteUrl: process.env.NEXT_PUBLIC_SITE_URL || "https://example-firm.invalid",
+  siteUrl: process.env.NEXT_PUBLIC_SITE_URL || "https://civil-law-firm.vercel.app",
   owners: {
     intakeTriage: "NEEDS_COUNSEL_SIGN_OFF — Designate Managing Partner / Intake Lead",
     conflictClearance: "NEEDS_COUNSEL_SIGN_OFF — Designate Conflicts Partner",
