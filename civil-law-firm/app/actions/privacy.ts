@@ -3,7 +3,7 @@
 import { headers } from "next/headers";
 import { grievanceRequestSchema } from "@/lib/schemas";
 import { createGrievanceRequest } from "@/lib/store";
-import { checkRateLimit, extractClientKey, safeLogEvent } from "@/lib/security";
+import { checkRateLimit, extractClientKey, isSameOriginRequest, safeLogEvent } from "@/lib/security";
 
 export interface GrievanceActionResult {
   ok: boolean;
@@ -13,6 +13,9 @@ export interface GrievanceActionResult {
 
 export async function submitGrievanceRequest(rawInput: unknown): Promise<GrievanceActionResult> {
   const hdrs = await headers();
+  if (!isSameOriginRequest(hdrs)) {
+    return { ok: false, error: "Request origin rejected." };
+  }
   const rl = await checkRateLimit(`grievance:${extractClientKey(hdrs)}`, 5, 60_000);
   if (!rl.allowed) {
     return { ok: false, error: `Please wait ${rl.retryAfterSeconds}s before submitting again.` };

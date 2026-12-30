@@ -1,16 +1,12 @@
 import { NextResponse } from "next/server";
 import { AuthError, requireStaffUser } from "@/lib/auth";
 import { appendAuditLog, listMattersForUser } from "@/lib/store";
+import { sanitizeCsvCell } from "@/lib/security";
 import { totalDamagesPaise } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
-function csvCell(value: string | number | boolean | null | undefined): string {
-  const raw = String(value ?? "");
-  // Prevent CSV formula injection in spreadsheet tools
-  const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
-  return `"${safe.replace(/"/g, '""')}"`;
-}
+const csvCell = sanitizeCsvCell;
 
 export async function GET() {
   try {

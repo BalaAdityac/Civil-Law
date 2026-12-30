@@ -1,6 +1,8 @@
 "use client";
 
+import { useState } from "react";
 import Input from "@/components/ui/Input";
+import TurnstileWidget from "@/components/security/TurnstileWidget";
 import { ALLOWED_UPLOAD_MIME_TYPES, MAX_UPLOAD_BYTES } from "@/lib/config";
 import { formatPaiseToINR } from "@/lib/types";
 
@@ -19,6 +21,8 @@ export interface DamagesFormState {
   consentConflictScreening: boolean;
   consentDocumentStorage: boolean;
   noAdvocateClientRelationshipAck: boolean;
+  turnstileToken?: string;
+  websiteHoneypot: string;
 }
 
 interface Props {
@@ -42,6 +46,8 @@ export default function DamagesEstimationStep({
   onDocumentsChange,
   errors,
 }: Props) {
+  const [fileWarning, setFileWarning] = useState<string | null>(null);
+
   const totalPaise =
     rupeesStringToPaise(data.principalRupees) +
     rupeesStringToPaise(data.interestRupees) +
@@ -51,11 +57,14 @@ export default function DamagesEstimationStep({
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files ?? []);
     const accepted: DocumentDraftItem[] = [];
+    const rejected: string[] = [];
+
     for (const file of files) {
-      if (
-        file.size <= MAX_UPLOAD_BYTES &&
-        (ALLOWED_UPLOAD_MIME_TYPES as readonly string[]).includes(file.type)
-      ) {
+      if (file.size > MAX_UPLOAD_BYTES) {
+        rejected.push(`${file.name} exceeds 10 MB limit`);
+      } else if (!(ALLOWED_UPLOAD_MIME_TYPES as readonly string[]).includes(file.type)) {
+        rejected.push(`${file.name} has an unsupported file type`);
+      } else {
         accepted.push({
           originalFilename: file.name,
           mimeType: file.type as DocumentDraftItem["mimeType"],
@@ -63,6 +72,12 @@ export default function DamagesEstimationStep({
         });
       }
     }
+
+    if (documents.length + accepted.length > 5) {
+      rejected.push("Maximum 5 files can be attached per assessment");
+    }
+
+    setFileWarning(rejected.length > 0 ? rejected.join(". ") : null);
     onDocumentsChange([...documents, ...accepted].slice(0, 5));
     e.target.value = "";
   };
@@ -74,6 +89,20 @@ export default function DamagesEstimationStep({
         <p className="mt-1 text-sm text-stone">
           Enter estimated figures in INR. All monetary values are stored strictly as integer paise on the server to prevent rounding drift.
         </p>
+      </div>
+
+      {/* Honeypot anti-bot field (hidden from assistive tech and humans) */}
+      <div className="hidden" aria-hidden="true">
+        <label>
+          Website
+          <input
+            type="text"
+            tabIndex={-1}
+            autoComplete="off"
+            value={data.websiteHoneypot}
+            onChange={(e) => onChange({ ...data, websiteHoneypot: e.target.value })}
+          />
+        </label>
       </div>
 
       <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
@@ -149,6 +178,13 @@ export default function DamagesEstimationStep({
             Binary uploads move to private, malware-scanned Supabase Storage with expiring signed URLs once production storage is connected.
           </span>
         </label>
+
+        {fileWarning && (
+          <p role="alert" className="border border-chalk bg-ink px-3 py-2 text-xs text-chalk">
+            {fileWarning}
+          </p>
+        )}
+
         {documents.length > 0 && (
           <ul className="space-y-1 text-xs text-chalk">
             {documents.map((d, i) => (
@@ -229,6 +265,10 @@ export default function DamagesEstimationStep({
           <p className="text-xs text-chalk">{errors.noAdvocateClientRelationshipAck}</p>
         )}
       </div>
+
+      <TurnstileWidget
+        onToken={(token) => onChange({ ...data, turnstileToken: token })}
+      />
     </div>
   );
 }

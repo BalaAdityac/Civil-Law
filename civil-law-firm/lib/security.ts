@@ -79,13 +79,48 @@ export async function checkRateLimit(
 }
 
 /**
- * Verifies Cloudflare Turnstile token when TURNSTILE_SECRET_KEY is configured.
- * No-ops gracefully when bot protection is not yet provisioned in dev.
+ * Verifies same-origin requests on Server Actions / Route Handlers to harden CSRF defense.
+ * Allows requests without an Origin header (e.g., server-side tests / curl) when host matches or absent.
  */
-export async function verifyBotToken(token?: string, remoteIp?: string): Promise<boolean> {
+export function isSameOriginRequest(headersList: Headers): boolean {
+  const origin = headersList.get("origin");
+  if (!origin) return true;
+  const host = headersList.get("x-forwarded-host") ?? headersList.get("host");
+  if (!host) return false;
+  try {
+    const originHost = new URL(origin).host;
+    return originHost === host;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Anti-bot verification:
+ * 1. Honeypot field must be empty (bots typically fill hidden fields).
+ * 2. When TURNSTILE_SECRET_KEY is configured (or REQUIRE_TURNSTILE === "true"),
+ *    strictly verifies the Cloudflare Turnstile token and fails closed on any error.
+ * 3. When Turnstile is not yet provisioned, falls back to honeypot + rate limiting
+ *    rather than locking out every legitimate visitor with "Verification check failed."
+ */
+export async function verifyBotToken(
+  token?: string,
+  remoteIp?: string,
+  honeypot?: string
+): Promise<boolean> {
+  if (honeypot && honeypot.trim().length > 0) {
+    safeLogEvent("bot_honeypot_triggered", { code: "blocked", status: 403 });
+    return false;
+  }
+
   const secret = process.env.TURNSTILE_SECRET_KEY;
   if (!secret) {
-    return process.env.NODE_ENV !== "production" || process.env.ALLOW_DEMO_MODE === "true";
+    if (process.env.REQUIRE_TURNSTILE === "true") {
+      safeLogEvent("bot_turnstile_missing_required", { code: "misconfigured", status: 500 });
+      return false;
+    }
+    safeLogEvent("bot_turnstile_not_configured", { code: "fallback_honeypot_rl", status: 200 });
+    return true;
   }
   if (!token) return false;
 
@@ -103,6 +138,23 @@ export async function verifyBotToken(token?: string, remoteIp?: string): Promise
   } catch {
     return false;
   }
+}
+
+/**
+ * Sanitizes CSV cell values against spreadsheet formula injection (=, +, -, @, TAB, CR).
+ */
+export function sanitizeCsvCell(value: string | number | boolean | null | undefined): string {
+  const raw = String(value ?? "");
+  const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  return `"${safe.replace(/"/g, '""')}"`;
+}
+
+/**
+ * Checks if a redirect path is strictly a safe relative internal path (prevents open redirects).
+ */
+export function isSafeInternalPath(path: string | null | undefined): boolean {
+  if (!path) return false;
+  return path.startsWith("/") && !path.startsWith("//") && !path.startsWith("/\\") && !path.includes("://");
 }
 
 export function generateReferenceNumber(prefix: "CV" | "BK" | "GR"): string {

@@ -5,7 +5,13 @@ import { headers } from "next/headers";
 import { clearSessionCookie, createDemoSessionCookie } from "@/lib/auth";
 import { isDemoModeAllowed, isSupabaseConfigured } from "@/lib/env";
 import { loginSchema } from "@/lib/schemas";
-import { checkRateLimit, extractClientKey, safeLogEvent } from "@/lib/security";
+import {
+  checkRateLimit,
+  extractClientKey,
+  isSameOriginRequest,
+  safeLogEvent,
+  verifyBotToken,
+} from "@/lib/security";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import type { FirmRole } from "@/lib/types";
 
@@ -17,9 +23,23 @@ export interface AuthActionResult {
 
 export async function signInWithPassword(formData: FormData): Promise<AuthActionResult> {
   const hdrs = await headers();
+  if (!isSameOriginRequest(hdrs)) {
+    safeLogEvent("csrf_origin_rejected", { route: "signInWithPassword", code: "bad_origin", status: 403 });
+    return { ok: false, error: "Request origin rejected." };
+  }
+
   const rl = await checkRateLimit(`login:${extractClientKey(hdrs)}`, 8, 60_000);
   if (!rl.allowed) {
     return { ok: false, error: `Too many sign-in attempts. Retry in ${rl.retryAfterSeconds}s.` };
+  }
+
+  const botOk = await verifyBotToken(
+    String(formData.get("turnstileToken") ?? "") || undefined,
+    undefined,
+    String(formData.get("website") ?? "")
+  );
+  if (!botOk) {
+    return { ok: false, error: "Verification check failed. Please retry." };
   }
 
   const parsed = loginSchema.safeParse({
@@ -53,6 +73,16 @@ export async function signInWithPassword(formData: FormData): Promise<AuthAction
 }
 
 export async function signInDemoRole(role: FirmRole): Promise<AuthActionResult> {
+  const hdrs = await headers();
+  if (!isSameOriginRequest(hdrs)) {
+    return { ok: false, error: "Request origin rejected." };
+  }
+
+  const rl = await checkRateLimit(`demo-login:${extractClientKey(hdrs)}`, 10, 60_000);
+  if (!rl.allowed) {
+    return { ok: false, error: `Too many attempts. Retry in ${rl.retryAfterSeconds}s.` };
+  }
+
   if (!isDemoModeAllowed()) {
     return { ok: false, error: "Demo authentication is disabled in production." };
   }

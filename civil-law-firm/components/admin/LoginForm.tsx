@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Lock } from "lucide-react";
 import Button from "@/components/ui/Button";
 import Input from "@/components/ui/Input";
+import TurnstileWidget from "@/components/security/TurnstileWidget";
 import { signInDemoRole, signInWithPassword } from "@/app/actions/auth";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
 import type { FirmRole } from "@/lib/types";
@@ -21,12 +22,14 @@ export default function LoginForm({
   const [loading, setLoading] = useState(false);
   const [mfaRequired, setMfaRequired] = useState(false);
   const [totpCode, setTotpCode] = useState("");
+  const [turnstileToken, setTurnstileToken] = useState<string | undefined>(undefined);
 
   const handlePasswordLogin = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setError(null);
     setLoading(true);
     const formData = new FormData(e.currentTarget);
+    if (turnstileToken) formData.set("turnstileToken", turnstileToken);
     const res = await signInWithPassword(formData);
     setLoading(false);
     if (!res.ok) {
@@ -124,6 +127,12 @@ export default function LoginForm({
         </form>
       ) : supabaseConfigured ? (
         <form onSubmit={handlePasswordLogin} className="mt-6 space-y-4">
+          <div className="hidden" aria-hidden="true">
+            <label>
+              Website
+              <input name="website" type="text" tabIndex={-1} autoComplete="off" />
+            </label>
+          </div>
           <label className="block">
             <span className="mb-1.5 block text-sm text-chalk">Staff email</span>
             <Input name="email" type="email" required autoComplete="username" />
@@ -132,6 +141,7 @@ export default function LoginForm({
             <span className="mb-1.5 block text-sm text-chalk">Password</span>
             <Input name="password" type="password" required autoComplete="current-password" />
           </label>
+          <TurnstileWidget onToken={setTurnstileToken} />
           <Button type="submit" disabled={loading} className="w-full">
             {loading ? "Signing in..." : "Sign in with MFA"}
           </Button>

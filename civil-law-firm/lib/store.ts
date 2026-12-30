@@ -927,6 +927,134 @@ export async function createConsultationBooking(input: {
   return booking;
 }
 
+export async function manageBookingRecord(
+  user: AuthenticatedUser,
+  input: {
+    bookingId: string;
+    action: "confirm_after_conflict" | "reschedule" | "cancel";
+    newSlotStartUtc?: string;
+    newSlotEndUtc?: string;
+    reason?: string;
+  }
+): Promise<BookingRecord> {
+  const mode = assertBackendAvailable();
+  const nowIso = new Date().toISOString();
+
+  if (mode === "supabase") {
+    const admin = createSupabaseAdminClient();
+    const { data: existing } = await admin
+      .from("bookings")
+      .select("*")
+      .eq("id", input.bookingId)
+      .single();
+    if (!existing) throw new Error("Booking not found");
+
+    const patch: Record<string, unknown> = {};
+    if (input.action === "confirm_after_conflict") {
+      if (user.role === "clerk") {
+        throw new Error("Only an associate or partner can confirm conflict clearance for a consultation.");
+      }
+      patch.status = "confirmed";
+      patch.conflict_cleared = true;
+    } else if (input.action === "cancel") {
+      patch.status = "cancelled";
+      patch.cancellation_reason = input.reason ?? "Cancelled by staff";
+    } else if (input.action === "reschedule") {
+      if (!input.newSlotStartUtc || !input.newSlotEndUtc) {
+        throw new Error("New slot start and end times are required to reschedule.");
+      }
+      patch.status = "rescheduled";
+      patch.slot_start_utc = input.newSlotStartUtc;
+      patch.slot_end_utc = input.newSlotEndUtc;
+      patch.reschedule_count = Number(existing.reschedule_count ?? 0) + 1;
+    }
+
+    const { data: updated, error } = await admin
+      .from("bookings")
+      .update(patch)
+      .eq("id", input.bookingId)
+      .select("*")
+      .single();
+    if (error || !updated) {
+      if (error?.code === "23P01") {
+        throw new Error("The requested new slot overlaps an existing booking.");
+      }
+      throw new Error("Failed to update booking");
+    }
+
+    await appendAuditLog({
+      actorId: user.id,
+      actorRole: user.role,
+      action: "update",
+      resourceType: "booking",
+      resourceId: String(updated.reference_number),
+      metadata: { booking_action: input.action },
+    });
+
+    return {
+      id: String(updated.id),
+      referenceNumber: String(updated.reference_number),
+      matterId: (updated.matter_id as string | null) ?? null,
+      advocateId: (updated.advocate_id as string | null) ?? null,
+      clientName: String(updated.client_name),
+      clientEmail: String(updated.client_email),
+      clientTimezone: String(updated.client_timezone),
+      slotStartUtc: String(updated.slot_start_utc),
+      slotEndUtc: String(updated.slot_end_utc),
+      status: updated.status as BookingRecord["status"],
+      conflictCleared: Boolean(updated.conflict_cleared),
+      rescheduleCount: Number(updated.reschedule_count ?? 0),
+      cancellationReason: (updated.cancellation_reason as string | null) ?? null,
+      createdAt: String(updated.created_at),
+      updatedAt: String(updated.updated_at),
+    };
+  }
+
+  const db = getDemoDb();
+  const booking = db.bookings.find((b) => b.id === input.bookingId);
+  if (!booking) throw new Error("Booking not found");
+
+  if (input.action === "confirm_after_conflict") {
+    if (user.role === "clerk") {
+      throw new Error("Only an associate or partner can confirm conflict clearance for a consultation.");
+    }
+    booking.status = "confirmed";
+    booking.conflictCleared = true;
+  } else if (input.action === "cancel") {
+    booking.status = "cancelled";
+    booking.cancellationReason = input.reason ?? "Cancelled by staff";
+  } else if (input.action === "reschedule") {
+    if (!input.newSlotStartUtc || !input.newSlotEndUtc) {
+      throw new Error("New slot start and end times are required to reschedule.");
+    }
+    const overlap = db.bookings.some(
+      (b) =>
+        b.id !== booking.id &&
+        (b.status === "pending_conflict" || b.status === "confirmed" || b.status === "rescheduled") &&
+        slotsOverlap(b.slotStartUtc, b.slotEndUtc, input.newSlotStartUtc!, input.newSlotEndUtc!)
+    );
+    if (overlap) {
+      throw new Error("The requested new slot overlaps an existing booking.");
+    }
+    booking.status = "rescheduled";
+    booking.slotStartUtc = input.newSlotStartUtc;
+    booking.slotEndUtc = input.newSlotEndUtc;
+    booking.rescheduleCount += 1;
+  }
+  booking.updatedAt = nowIso;
+
+  await appendAuditLog({
+    actorId: user.id,
+    actorRole: user.role,
+    action: "update",
+    resourceType: "booking",
+    resourceId: booking.referenceNumber,
+    metadata: { booking_action: input.action },
+  });
+
+  return booking;
+}
+
 export async function listAuditLogsForPartner(): Promise<AuditLogEntry[]> {
   const mode = assertBackendAvailable();
   if (mode === "supabase") {

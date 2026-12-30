@@ -5,6 +5,7 @@ import { listAuditLogsForPartner, listBookingsForStaff, listMattersForUser } fro
 import { formatDateTimeInTimezone } from "@/lib/scheduler";
 import { signOutAction } from "@/app/actions/auth";
 import FilingsTable from "@/components/admin/FilingsTable";
+import BookingRowActions from "@/components/admin/BookingRowActions";
 import Button from "@/components/ui/Button";
 import {
   Table,
@@ -82,12 +83,13 @@ export default async function AdminDashboardPage() {
                 <TableHeaderCell>Scheduled (IST)</TableHeaderCell>
                 <TableHeaderCell>Conflict cleared</TableHeaderCell>
                 <TableHeaderCell>Status</TableHeaderCell>
+                <TableHeaderCell className="text-right">Actions</TableHeaderCell>
               </tr>
             </TableHead>
             <TableBody>
               {bookings.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={5} className="py-8 text-center text-stone">
+                  <TableCell colSpan={6} className="py-8 text-center text-stone">
                     No consultations scheduled yet.
                   </TableCell>
                 </TableRow>
@@ -104,6 +106,9 @@ export default async function AdminDashboardPage() {
                     </TableCell>
                     <TableCell className="text-xs capitalize text-stone">
                       {b.status.replace("_", " ")}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <BookingRowActions bookingId={b.id} status={b.status} role={user.role} />
                     </TableCell>
                   </TableRow>
                 ))
