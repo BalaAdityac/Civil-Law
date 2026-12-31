@@ -85,8 +85,29 @@ export async function createBookingAction(rawInput: unknown): Promise<BookingAct
       status: booking.status,
     };
   } catch (err) {
-    const msg = err instanceof Error ? err.message : "Could not reserve slot.";
-    return { ok: false, error: msg };
+    const msg = err instanceof Error ? err.message : "";
+    const safeMessages = [
+      "Invalid slot time range.",
+      "Consultation slots must be exactly 30 minutes.",
+      "Cannot book a consultation slot in the past.",
+      "Consultations are only available Monday through Friday.",
+      "Selected time is outside available consultation hours.",
+      "Selected date is a court holiday.",
+      "That consultation slot was just reserved. Please select another time.",
+      "That consultation slot is already reserved. Please select another time.",
+      "Booking slot must be within 60 days.",
+    ];
+    const isSafe =
+      safeMessages.includes(msg) || msg.startsWith("Consultation slots can only be booked");
+    safeLogEvent("booking_failed", {
+      route: "createBookingAction",
+      code: isSafe ? "validation_or_conflict" : "storage_error",
+      status: isSafe ? 409 : 500,
+    });
+    return {
+      ok: false,
+      error: isSafe ? msg : "Could not reserve slot right now. Please try again later.",
+    };
   }
 }
 
@@ -105,6 +126,26 @@ export async function manageBookingAction(rawInput: unknown): Promise<{ ok: bool
     if (err instanceof AuthError) {
       return { ok: false, error: err.message };
     }
-    return { ok: false, error: err instanceof Error ? err.message : "Failed to update booking." };
+    const msg = err instanceof Error ? err.message : "";
+    const safeManageMessages = [
+      "Booking not found",
+      "Only an associate or partner can confirm conflict clearance for a consultation.",
+      "New slot start and end times are required to reschedule.",
+      "The requested new slot overlaps an existing booking.",
+      "Invalid slot time range.",
+      "Consultation slots must be exactly 30 minutes.",
+      "Cannot book a consultation slot in the past.",
+      "Consultations are only available Monday through Friday.",
+      "Selected time is outside available consultation hours.",
+      "Selected date is a court holiday.",
+    ];
+    const isSafe =
+      safeManageMessages.includes(msg) || msg.startsWith("Consultation slots can only be booked");
+    safeLogEvent("booking_manage_failed", {
+      route: "manageBookingAction",
+      code: isSafe ? "validation_or_conflict" : "storage_error",
+      status: isSafe ? 400 : 500,
+    });
+    return { ok: false, error: isSafe ? msg : "Failed to update booking." };
   }
 }

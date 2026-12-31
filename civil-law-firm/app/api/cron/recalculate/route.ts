@@ -16,11 +16,7 @@ function verifyCronSecret(request: NextRequest): boolean {
   return crypto.timingSafeEqual(a, b);
 }
 
-/**
- * Scheduled job endpoint for daily limitation recalculation and escalation alerts.
- * Trigger via Vercel Cron / Supabase pg_cron with Authorization: Bearer $CRON_SECRET.
- */
-export async function POST(request: NextRequest) {
+async function handleRecalculate(request: NextRequest) {
   if (!verifyCronSecret(request)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
@@ -41,4 +37,17 @@ export async function POST(request: NextRequest) {
     });
     return NextResponse.json({ ok: false, error: "Recalculation failed" }, { status: 500 });
   }
+}
+
+/**
+ * Scheduled job endpoint for daily limitation recalculation and escalation alerts.
+ * Vercel Cron triggers GET; external schedulers / pg_cron may trigger POST.
+ * Requires Authorization: Bearer $CRON_SECRET.
+ */
+export async function GET(request: NextRequest) {
+  return handleRecalculate(request);
+}
+
+export async function POST(request: NextRequest) {
+  return handleRecalculate(request);
 }

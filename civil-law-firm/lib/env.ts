@@ -1,4 +1,10 @@
 import "server-only";
+import crypto from "crypto";
+
+declare global {
+  var __civilLawEphemeralSecret: string | undefined;
+  var __civilLawDemoSecretWarned: boolean | undefined;
+}
 
 export function isSupabaseConfigured(): boolean {
   return Boolean(
@@ -26,9 +32,26 @@ export function isDemoModeAllowed(): boolean {
 
 export function getSessionSecret(): string {
   const configured = process.env.SESSION_SECRET;
-  if (configured && configured.length >= 16) return configured;
-  if (process.env.NODE_ENV === "production" && process.env.ALLOW_DEMO_MODE !== "true") {
-    throw new Error("SESSION_SECRET must be configured in production");
+  if (configured && configured.length >= 32) return configured;
+  if (configured && configured.length >= 16 && process.env.NODE_ENV !== "production") {
+    return configured;
   }
-  return "local-dev-ephemeral-signing-key-do-not-use-in-prod";
+  if (process.env.NODE_ENV === "production" && process.env.ALLOW_DEMO_MODE !== "true") {
+    throw new Error("SESSION_SECRET (>= 32 chars) must be configured in production");
+  }
+  if (configured && configured.length >= 16) return configured;
+  if (process.env.NODE_ENV === "production" && !globalThis.__civilLawDemoSecretWarned) {
+    globalThis.__civilLawDemoSecretWarned = true;
+    console.warn(
+      JSON.stringify({
+        ts: new Date().toISOString(),
+        event: "demo_session_secret_ephemeral",
+        code: "configure_session_secret",
+      })
+    );
+  }
+  if (!globalThis.__civilLawEphemeralSecret) {
+    globalThis.__civilLawEphemeralSecret = crypto.randomBytes(32).toString("hex");
+  }
+  return globalThis.__civilLawEphemeralSecret;
 }

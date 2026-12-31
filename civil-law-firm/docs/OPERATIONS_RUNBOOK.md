@@ -13,7 +13,7 @@ Primary Vercel deployment project: **`civil-law-firm`** (`https://civil-law-firm
   - `ALLOW_DEMO_MODE=false` in production (set `true` only on temporary preview deployments using synthetic data).
   - `NEXT_PUBLIC_SITE_URL=https://civil-law-firm.vercel.app` (replace if a custom domain is attached).
   - `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`.
-  - `SESSION_SECRET`, `CRON_SECRET` (>= 16 random bytes each).
+  - `SESSION_SECRET` (>= 32 random chars), `CRON_SECRET` (>= 16 random bytes).
 - Never expose `SUPABASE_SECRET_KEY`, `SESSION_SECRET`, `CRON_SECRET`, or `TURNSTILE_SECRET_KEY` with a `NEXT_PUBLIC_` prefix.
 
 ## 3. Cloudflare Turnstile Bot Protection
@@ -42,7 +42,7 @@ Primary Vercel deployment project: **`civil-law-firm`** (`https://civil-law-firm
 - Perform a quarterly restore drill into an isolated scratch project and record RTO/RPO metrics.
 
 ## 7. Daily Limitation Recalculation & Escalation Jobs
-- `vercel.json` triggers `POST /api/cron/recalculate` daily at `02:30 UTC` (`08:00 IST`) with `Authorization: Bearer $CRON_SECRET`.
+- `vercel.json` triggers `GET /api/cron/recalculate` daily at `02:30 UTC` (`08:00 IST`) with `Authorization: Bearer $CRON_SECRET` (`POST` is also supported for manual/external schedulers).
 - Verify job execution logs and wire alerting (Sentry / uptime monitor on `GET /api/health`) for failed runs or submissions.
 
 ## 8. Email Authentication (SPF, DKIM, DMARC)

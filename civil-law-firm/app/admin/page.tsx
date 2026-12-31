@@ -26,7 +26,7 @@ export default async function AdminDashboardPage() {
 
   const [matters, bookings, auditLogs] = await Promise.all([
     listMattersForUser(user),
-    listBookingsForStaff(),
+    listBookingsForStaff(user),
     user.role === "partner" ? listAuditLogsForPartner() : Promise.resolve([]),
   ]);
 

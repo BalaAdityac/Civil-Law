@@ -9,7 +9,13 @@ import {
   sanitizeCsvCell,
   verifyBotToken,
 } from "@/lib/security";
-import { documentMetaSchema, partyDetailsStepSchema } from "@/lib/schemas";
+import {
+  bookingActionSchema,
+  documentMetaSchema,
+  limitationOverrideSchema,
+  loginSchema,
+  partyDetailsStepSchema,
+} from "@/lib/schemas";
 
 const ROOT = path.resolve(process.cwd());
 
@@ -31,7 +37,7 @@ describe("runtime security controls", () => {
     process.env = { ...originalEnv };
   });
 
-  it("enforces sliding-window rate limiting", async () => {
+  it("enforces sliding-window rate limiting and caps active buckets", async () => {
     const key = `test-rl-${Date.now()}`;
     expect((await checkRateLimit(key, 2, 60_000)).allowed).toBe(true);
     expect((await checkRateLimit(key, 2, 60_000)).allowed).toBe(true);
@@ -39,6 +45,11 @@ describe("runtime security controls", () => {
     expect(blocked.allowed).toBe(false);
     expect(blocked.remaining).toBe(0);
     expect(blocked.retryAfterSeconds).toBeGreaterThan(0);
+
+    // Ensure flooding with distinct keys does not crash or throw
+    for (let i = 0; i < 50; i++) {
+      expect((await checkRateLimit(`flood-${Date.now()}-${i}`, 1, 60_000)).allowed).toBe(true);
+    }
   });
 
   it("verifies honeypot and Turnstile fallback/fail-closed modes correctly", async () => {
@@ -61,12 +72,18 @@ describe("runtime security controls", () => {
     expect(await verifyBotToken(undefined, undefined, "")).toBe(false);
   });
 
-  it("validates same-origin headers against CSRF", () => {
+  it("validates same-origin headers against CSRF including forwarded host lists", () => {
     const good = new Headers({
       origin: "https://example.com",
       host: "example.com",
     });
     expect(isSameOriginRequest(good)).toBe(true);
+
+    const forwarded = new Headers({
+      origin: "https://Example.COM",
+      "x-forwarded-host": "example.com, proxy.internal",
+    });
+    expect(isSameOriginRequest(forwarded)).toBe(true);
 
     const evil = new Headers({
       origin: "https://attacker.invalid",
@@ -89,12 +106,16 @@ describe("runtime security controls", () => {
     expect(sanitizeCsvCell(`safe "quoted"`)).toBe(`"safe ""quoted"""`);
   });
 
-  it("blocks open redirects", () => {
+  it("blocks open redirects including encoded slashes, backslashes, and control chars", () => {
     expect(isSafeInternalPath("/admin")).toBe(true);
     expect(isSafeInternalPath("/schedule?step=2")).toBe(true);
     expect(isSafeInternalPath("//evil.invalid")).toBe(false);
     expect(isSafeInternalPath("https://evil.invalid")).toBe(false);
     expect(isSafeInternalPath("/\\evil.invalid")).toBe(false);
+    expect(isSafeInternalPath("/%2fevil.invalid")).toBe(false);
+    expect(isSafeInternalPath("/%5cevil.invalid")).toBe(false);
+    expect(isSafeInternalPath("/admin\r\nSet-Cookie: a=b")).toBe(false);
+    expect(isSafeInternalPath("/path\\evil")).toBe(false);
   });
 
   it("hashes emails irreversibly for DPDP consent records", () => {
@@ -105,11 +126,19 @@ describe("runtime security controls", () => {
     expect(h1).not.toContain("example");
   });
 
-  it("rejects unsafe file uploads and invalid party inputs", () => {
+  it("rejects unsafe file uploads, invalid dates/timezones, oversized passwords, and bad reschedules", () => {
     expect(
       documentMetaSchema.safeParse({
         originalFilename: "payload.exe",
         mimeType: "application/x-msdownload",
+        sizeBytes: 100,
+      }).success
+    ).toBe(false);
+
+    expect(
+      documentMetaSchema.safeParse({
+        originalFilename: "../../etc/passwd.pdf",
+        mimeType: "application/pdf",
         sizeBytes: 100,
       }).success
     ).toBe(false);
@@ -130,6 +159,42 @@ describe("runtime security controls", () => {
         practiceArea: "contractual",
         claimType: "x",
         matterSummary: "short",
+      }).success
+    ).toBe(false);
+
+    expect(
+      partyDetailsStepSchema.safeParse({
+        fullName: "Test Party",
+        email: "party@example.invalid",
+        phone: "+91 9800000000",
+        preferredTimezone: "Mars/Olympus_Mons",
+        practiceArea: "contractual",
+        claimType: "Breach of contract",
+        matterSummary: "Valid synthetic summary description text.",
+      }).success
+    ).toBe(false);
+
+    expect(
+      limitationOverrideSchema.safeParse({
+        matterId: "m-1",
+        overrideDate: "2026-02-31",
+        reason: "Valid advocate override rationale text",
+      }).success
+    ).toBe(false);
+
+    expect(
+      loginSchema.safeParse({
+        email: "staff@example.invalid",
+        password: "a".repeat(129),
+      }).success
+    ).toBe(false);
+
+    expect(
+      bookingActionSchema.safeParse({
+        bookingId: "b-1",
+        action: "reschedule",
+        newSlotStartUtc: "2027-01-04T05:00:00.000Z",
+        newSlotEndUtc: "2027-01-04T04:30:00.000Z",
       }).success
     ).toBe(false);
   });
@@ -228,5 +293,35 @@ describe("static security posture audit", () => {
     );
     expect(hardeningSql).toContain("revoke truncate, update, delete on table public.audit_logs");
     expect(hardeningSql).toContain("revoke all on table public.matters from anon");
+  });
+
+  it("keeps cron GET support, no static signing secret, closed intake oracle, and AAL2 SQL hardening", () => {
+    const cronRoute = fs.readFileSync(path.join(ROOT, "app/api/cron/recalculate/route.ts"), "utf8");
+    expect(cronRoute).toContain("export async function GET(");
+    expect(cronRoute).toContain("export async function POST(");
+
+    const envFile = fs.readFileSync(path.join(ROOT, "lib/env.ts"), "utf8");
+    expect(envFile).not.toContain("local-dev-ephemeral-signing-key-do-not-use-in-prod");
+    expect(envFile).toContain("crypto.randomBytes(32)");
+
+    const intakeAction = fs.readFileSync(path.join(ROOT, "app/actions/intake.ts"), "utf8");
+    expect(intakeAction).not.toContain("conflictStatus: result.conflictStatus");
+
+    const healthRoute = fs.readFileSync(path.join(ROOT, "app/api/health/route.ts"), "utf8");
+    expect(healthRoute).not.toContain('"demo"');
+    expect(healthRoute).not.toContain('"unconfigured"');
+
+    const sitemap = fs.readFileSync(path.join(ROOT, "app/sitemap.ts"), "utf8");
+    expect(sitemap).not.toContain('"/schedule"');
+
+    const aal2Sql = fs.readFileSync(
+      path.join(ROOT, "supabase/migrations/20261231000100_rls_and_aal2_hardening.sql"),
+      "utf8"
+    );
+    expect(aal2Sql).toContain("revoke all on table public.audit_logs from anon");
+    expect(aal2Sql).toContain("'aal2'");
+    expect(aal2Sql).toContain("private.safe_uuid");
+    expect(aal2Sql).toContain("actor_role = (select private.current_firm_role())");
+    expect(aal2Sql).toContain("bookings_slot_duration_30m");
   });
 });
