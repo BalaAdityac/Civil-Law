@@ -41,6 +41,7 @@ export async function checkRateLimit(
           ["PEXPIRE", redisKey, windowMs, "NX"],
         ]),
         cache: "no-store",
+        signal: AbortSignal.timeout(4000),
       });
       if (res.ok) {
         const data = (await res.json()) as Array<{ result?: number }>;
@@ -57,9 +58,15 @@ export async function checkRateLimit(
   }
 
   const now = Date.now();
-  if (rateBuckets.size > MAX_BUCKETS) {
+  if (rateBuckets.size >= MAX_BUCKETS) {
     for (const [k, v] of rateBuckets) {
       if (v.resetAt <= now) rateBuckets.delete(k);
+    }
+    // Hard cap against active-key flooding within a single window (evict oldest entries)
+    while (rateBuckets.size >= MAX_BUCKETS) {
+      const oldestKey = rateBuckets.keys().next().value;
+      if (oldestKey === undefined) break;
+      rateBuckets.delete(oldestKey);
     }
   }
 
@@ -85,10 +92,11 @@ export async function checkRateLimit(
 export function isSameOriginRequest(headersList: Headers): boolean {
   const origin = headersList.get("origin");
   if (!origin) return true;
-  const host = headersList.get("x-forwarded-host") ?? headersList.get("host");
+  const rawHost = headersList.get("x-forwarded-host") ?? headersList.get("host");
+  const host = rawHost?.split(",")[0]?.trim().toLowerCase();
   if (!host) return false;
   try {
-    const originHost = new URL(origin).host;
+    const originHost = new URL(origin).host.toLowerCase();
     return originHost === host;
   } catch {
     return false;
@@ -131,6 +139,7 @@ export async function verifyBotToken(
       method: "POST",
       body,
       cache: "no-store",
+      signal: AbortSignal.timeout(4000),
     });
     if (!res.ok) return false;
     const json = (await res.json()) as { success?: boolean };
@@ -154,7 +163,16 @@ export function sanitizeCsvCell(value: string | number | boolean | null | undefi
  */
 export function isSafeInternalPath(path: string | null | undefined): boolean {
   if (!path) return false;
-  return path.startsWith("/") && !path.startsWith("//") && !path.startsWith("/\\") && !path.includes("://");
+  if (/[\u0000-\u001f\u007f]/.test(path)) return false;
+  if (!path.startsWith("/") || path.startsWith("//") || path.startsWith("/\\")) return false;
+  if (path.includes("\\") || path.includes("://") || /^\/%2f|^\/%5c/i.test(path)) return false;
+  try {
+    const base = "https://internal.invalid";
+    const resolved = new URL(path, base);
+    return resolved.origin === base;
+  } catch {
+    return false;
+  }
 }
 
 export function generateReferenceNumber(prefix: "CV" | "BK" | "GR"): string {

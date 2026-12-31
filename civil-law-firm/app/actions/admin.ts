@@ -20,14 +20,23 @@ export interface AdminMutationResult {
   error?: string;
 }
 
+const SAFE_ADMIN_ERROR_MESSAGES = new Set([
+  "Matter not found or access denied",
+  "Failed to reload matter",
+  "Only partners can reassign matters.",
+]);
+
 function handleError(err: unknown, route: string): AdminMutationResult {
   if (err instanceof AuthError) {
     safeLogEvent("admin_auth_denied", { route, code: String(err.statusCode), status: err.statusCode });
     return { ok: false, error: err.message };
   }
-  const msg = err instanceof Error ? err.message : "Operation failed.";
+  const msg = err instanceof Error ? err.message : "";
   safeLogEvent("admin_mutation_error", { route, code: "error", status: 400 });
-  return { ok: false, error: msg };
+  return {
+    ok: false,
+    error: SAFE_ADMIN_ERROR_MESSAGES.has(msg) ? msg : "Operation failed. Please try again.",
+  };
 }
 
 export async function decideConflictAction(rawInput: unknown): Promise<AdminMutationResult> {

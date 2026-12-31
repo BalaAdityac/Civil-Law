@@ -65,7 +65,8 @@ export async function submitCaseAssessment(rawInput: unknown): Promise<IntakeAct
     return {
       ok: true,
       referenceNumber: result.referenceNumber,
-      conflictStatus: result.conflictStatus,
+      // Always return a neutral public status to avoid exposing client/party existence as an oracle.
+      conflictStatus: "pending",
       mediationRequired: result.mediationRequired,
     };
   } catch (err) {

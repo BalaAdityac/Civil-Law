@@ -4,9 +4,9 @@ import { isDemoModeAllowed, isSupabaseConfigured } from "./env";
 import { createSupabaseAdminClient } from "./supabase/admin";
 import { normalizeEntityName, runConflictScreening, type ExistingPartyEntry } from "./conflict-engine";
 import { computeLimitationAndPriority, evaluatePreInstitutionMediation, selectRuleForPracticeArea } from "./statute";
-import { slotsOverlap } from "./scheduler";
+import { isValidConsultationSlot, slotsOverlap } from "./scheduler";
 import { canAccessMatterRecord } from "./rbac";
-import { generateReferenceNumber, hashEmailForConsent } from "./security";
+import { generateReferenceNumber, hashEmailForConsent, safeLogEvent } from "./security";
 import { FIRM_CONFIG } from "./config";
 import {
   SYNTHETIC_COURT_HOLIDAYS,
@@ -167,7 +167,7 @@ export async function appendAuditLog(entry: Omit<AuditLogEntry, "id" | "createdA
   const mode = assertBackendAvailable();
   if (mode === "supabase") {
     const admin = createSupabaseAdminClient();
-    await admin.from("audit_logs").insert({
+    const { error } = await admin.from("audit_logs").insert({
       actor_id: entry.actorId === "system" ? null : entry.actorId,
       actor_role: entry.actorRole,
       action: entry.action,
@@ -175,6 +175,13 @@ export async function appendAuditLog(entry: Omit<AuditLogEntry, "id" | "createdA
       resource_id: entry.resourceId,
       metadata: entry.metadata,
     });
+    if (error) {
+      safeLogEvent("audit_log_write_failed", {
+        route: "appendAuditLog",
+        code: error.code ?? "db_error",
+        status: 500,
+      });
+    }
     return;
   }
 
@@ -312,7 +319,7 @@ export async function createIntakeMatter(input: FullIntakeInput): Promise<{
       .single();
     if (matterErr || !matterRow) throw new Error("Failed to create matter record");
 
-    await Promise.all([
+    const childWrites = await Promise.all([
       admin.from("parties").insert(
         candidates.map((c) => ({
           matter_id: matterRow.id,
@@ -369,7 +376,31 @@ export async function createIntakeMatter(input: FullIntakeInput): Promise<{
         job_type: "intake_notification",
         payload: { matter_ref: referenceNumber, conflict_risk: conflict.riskScore },
       }),
+      ...(input.documents.length > 0 && input.damages.consentDocumentStorage
+        ? [
+            admin.from("documents").insert(
+              input.documents.map((d) => ({
+                matter_id: matterRow.id,
+                storage_path: `${matterRow.id}/${crypto.randomUUID()}`,
+                original_filename: d.originalFilename,
+                mime_type: d.mimeType,
+                size_bytes: d.sizeBytes,
+                scan_status: "pending",
+              }))
+            ),
+          ]
+        : []),
     ]);
+
+    const failedChild = childWrites.find((res) => Boolean(res.error));
+    if (failedChild?.error) {
+      safeLogEvent("intake_child_write_failed", {
+        route: "createIntakeMatter",
+        code: failedChild.error.code ?? "db_error",
+        status: 500,
+      });
+      throw new Error("Failed to persist complete intake records");
+    }
 
     return {
       referenceNumber,
@@ -467,16 +498,18 @@ export async function createIntakeMatter(input: FullIntakeInput): Promise<{
       description: e.description,
       createdAt: nowIso,
     })),
-    documents: input.documents.map((d) => ({
-      id: crypto.randomUUID(),
-      matterId,
-      storagePath: `${matterId}/${crypto.randomUUID()}`,
-      originalFilename: d.originalFilename,
-      mimeType: d.mimeType,
-      sizeBytes: d.sizeBytes,
-      scanStatus: "pending",
-      createdAt: nowIso,
-    })),
+    documents: input.damages.consentDocumentStorage
+      ? input.documents.map((d) => ({
+          id: crypto.randomUUID(),
+          matterId,
+          storagePath: `${matterId}/${crypto.randomUUID()}`,
+          originalFilename: d.originalFilename,
+          mimeType: d.mimeType,
+          sizeBytes: d.sizeBytes,
+          scanStatus: "pending",
+          createdAt: nowIso,
+        }))
+      : [],
     createdAt: nowIso,
     updatedAt: nowIso,
   };
@@ -498,7 +531,19 @@ export async function createIntakeMatter(input: FullIntakeInput): Promise<{
       noticeVersion: FIRM_CONFIG.noticeVersion,
       granted: true,
       grantedAt: nowIso,
-    }
+    },
+    ...(input.damages.consentDocumentStorage
+      ? [
+          {
+            id: crypto.randomUUID(),
+            subjectEmailHash: emailHash,
+            purpose: "document_storage" as const,
+            noticeVersion: FIRM_CONFIG.noticeVersion,
+            granted: true,
+            grantedAt: nowIso,
+          },
+        ]
+      : [])
   );
 
   return {
@@ -509,6 +554,8 @@ export async function createIntakeMatter(input: FullIntakeInput): Promise<{
   };
 }
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export async function listMattersForUser(user: AuthenticatedUser): Promise<MatterRecord[]> {
   const mode = assertBackendAvailable();
   if (mode === "supabase") {
@@ -517,9 +564,16 @@ export async function listMattersForUser(user: AuthenticatedUser): Promise<Matte
       .from("matters")
       .select("*, clients(*), parties(*), conflict_checks(*), timeline_events(*), documents(*)")
       .order("created_at", { ascending: false })
-      .limit(200);
-    if (error || !data) return [];
-    return data
+      .limit(500);
+    if (error) {
+      safeLogEvent("matters_list_failed", {
+        route: "listMattersForUser",
+        code: error.code ?? "db_error",
+        status: 500,
+      });
+      throw new Error("Unable to load matters");
+    }
+    return (data ?? [])
       .map((row) => mapSupabaseMatter(row as Record<string, unknown>))
       .filter((m) => canAccessMatterRecord(user, m));
   }
@@ -531,8 +585,31 @@ export async function getMatterForUser(
   user: AuthenticatedUser,
   matterId: string
 ): Promise<MatterRecord | null> {
-  const matters = await listMattersForUser(user);
-  return matters.find((m) => m.id === matterId || m.referenceNumber === matterId) ?? null;
+  const mode = assertBackendAvailable();
+  if (mode === "supabase") {
+    const admin = createSupabaseAdminClient();
+    const query = admin
+      .from("matters")
+      .select("*, clients(*), parties(*), conflict_checks(*), timeline_events(*), documents(*)");
+    const { data, error } = await (UUID_REGEX.test(matterId)
+      ? query.eq("id", matterId).maybeSingle()
+      : query.eq("reference_number", matterId).maybeSingle());
+    if (error) {
+      safeLogEvent("matter_fetch_failed", {
+        route: "getMatterForUser",
+        code: error.code ?? "db_error",
+        status: 500,
+      });
+      return null;
+    }
+    if (!data) return null;
+    const mapped = mapSupabaseMatter(data as Record<string, unknown>);
+    return canAccessMatterRecord(user, mapped) ? mapped : null;
+  }
+
+  const found =
+    getDemoDb().matters.find((m) => m.id === matterId || m.referenceNumber === matterId) ?? null;
+  return found && canAccessMatterRecord(user, found) ? found : null;
 }
 
 export async function decideConflictCheck(
@@ -548,7 +625,7 @@ export async function decideConflictCheck(
     const existing = await getMatterForUser(user, matterId);
     if (!existing) throw new Error("Matter not found or access denied");
     const admin = createSupabaseAdminClient();
-    await admin
+    const { error: ccErr } = await admin
       .from("conflict_checks")
       .update({
         status: decision,
@@ -557,13 +634,15 @@ export async function decideConflictCheck(
         manual_decision_at: nowIso,
       })
       .eq("matter_id", existing.id);
-    await admin
+    if (ccErr) throw new Error("Failed to update conflict check");
+    const { error: mErr } = await admin
       .from("matters")
       .update({
         conflict_status: decision,
         status: decision === "cleared" ? "under_review" : "closed",
       })
       .eq("id", existing.id);
+    if (mErr) throw new Error("Failed to update matter status");
     await appendAuditLog({
       actorId: user.id,
       actorRole: user.role,
@@ -578,7 +657,7 @@ export async function decideConflictCheck(
   }
 
   const db = getDemoDb();
-  const matter = db.matters.find((m) => m.id === matterId);
+  const matter = db.matters.find((m) => m.id === matterId || m.referenceNumber === matterId);
   if (!matter || !canAccessMatterRecord(user, matter)) {
     throw new Error("Matter not found or access denied");
   }
@@ -614,7 +693,35 @@ export async function overrideMatterLimitation(
   if (mode === "supabase") {
     const existing = await getMatterForUser(user, matterId);
     if (!existing) throw new Error("Matter not found or access denied");
-    const rule = selectRuleForPracticeArea(existing.practiceArea);
+    const admin = createSupabaseAdminClient();
+    const [{ data: ruleRows }, { data: holidayRows }] = await Promise.all([
+      admin.from("limitation_rules").select("*"),
+      admin.from("court_holidays").select("*"),
+    ]);
+    const rules: LimitationRule[] = (ruleRows ?? []).map((r) => ({
+      id: String(r.id),
+      code: String(r.code),
+      version: Number(r.version),
+      practiceArea: r.practice_area as LimitationRule["practiceArea"],
+      claimType: String(r.claim_type),
+      statuteReference: String(r.statute_reference),
+      periodYears: r.period_years as number | null,
+      periodDays: r.period_days as number | null,
+      triggerDescription: String(r.trigger_description),
+      isCommercialEligible: Boolean(r.is_commercial_eligible),
+      reviewStatus: r.review_status as LimitationRule["reviewStatus"],
+    }));
+    const holidays: CourtHoliday[] = (holidayRows ?? []).map((h) => ({
+      id: String(h.id),
+      courtName: String(h.court_name),
+      holidayDate: String(h.holiday_date),
+      label: String(h.label),
+      reviewStatus: h.review_status as CourtHoliday["reviewStatus"],
+    }));
+    const rule = selectRuleForPracticeArea(
+      existing.practiceArea,
+      rules.length > 0 ? rules : undefined
+    );
     const computed = computeLimitationAndPriority({
       rule,
       timelineEvents: existing.timelineEvents,
@@ -622,9 +729,9 @@ export async function overrideMatterLimitation(
       urgentInterimReliefSought: existing.urgentInterimReliefSought,
       overrideDate,
       overrideReason: reason,
+      courtHolidays: holidays,
     });
-    const admin = createSupabaseAdminClient();
-    await admin
+    const { error: updErr } = await admin
       .from("matters")
       .update({
         computed_limitation_date: computed.computedDate,
@@ -638,6 +745,7 @@ export async function overrideMatterLimitation(
         needs_manual_review: false,
       })
       .eq("id", existing.id);
+    if (updErr) throw new Error("Failed to apply limitation override");
     await appendAuditLog({
       actorId: user.id,
       actorRole: user.role,
@@ -652,7 +760,7 @@ export async function overrideMatterLimitation(
   }
 
   const db = getDemoDb();
-  const matter = db.matters.find((m) => m.id === matterId);
+  const matter = db.matters.find((m) => m.id === matterId || m.referenceNumber === matterId);
   if (!matter || !canAccessMatterRecord(user, matter)) {
     throw new Error("Matter not found or access denied");
   }
@@ -709,7 +817,8 @@ export async function updateMatterWorkflow(
     if (input.internalNotes !== undefined) patch.internal_notes = input.internalNotes;
     if (input.mediationStatus !== undefined) patch.mediation_status = input.mediationStatus;
     const admin = createSupabaseAdminClient();
-    await admin.from("matters").update(patch).eq("id", existing.id);
+    const { error: updErr } = await admin.from("matters").update(patch).eq("id", existing.id);
+    if (updErr) throw new Error("Failed to update matter workflow");
     await appendAuditLog({
       actorId: user.id,
       actorRole: user.role,
@@ -724,7 +833,7 @@ export async function updateMatterWorkflow(
   }
 
   const db = getDemoDb();
-  const matter = db.matters.find((m) => m.id === input.matterId);
+  const matter = db.matters.find((m) => m.id === input.matterId || m.referenceNumber === input.matterId);
   if (!matter || !canAccessMatterRecord(user, matter)) {
     throw new Error("Matter not found or access denied");
   }
@@ -798,16 +907,24 @@ export async function listPublicBookingsSnapshot(): Promise<{
   };
 }
 
-export async function listBookingsForStaff(): Promise<BookingRecord[]> {
+export async function listBookingsForStaff(user?: AuthenticatedUser): Promise<BookingRecord[]> {
   const mode = assertBackendAvailable();
   if (mode === "supabase") {
     const admin = createSupabaseAdminClient();
-    const { data } = await admin
+    const { data, error } = await admin
       .from("bookings")
       .select("*")
       .order("slot_start_utc", { ascending: true })
       .limit(100);
-    return (data ?? []).map((b) => ({
+    if (error) {
+      safeLogEvent("bookings_list_failed", {
+        route: "listBookingsForStaff",
+        code: error.code ?? "db_error",
+        status: 500,
+      });
+      throw new Error("Unable to load bookings");
+    }
+    const mapped = (data ?? []).map((b) => ({
       id: String(b.id),
       referenceNumber: String(b.reference_number),
       matterId: (b.matter_id as string | null) ?? null,
@@ -824,8 +941,12 @@ export async function listBookingsForStaff(): Promise<BookingRecord[]> {
       createdAt: String(b.created_at),
       updatedAt: String(b.updated_at),
     }));
+    if (!user || user.role === "partner") return mapped;
+    return mapped.filter((b) => !b.advocateId || b.advocateId === user.id);
   }
-  return [...getDemoDb().bookings].sort((a, b) => a.slotStartUtc.localeCompare(b.slotStartUtc));
+  const all = [...getDemoDb().bookings].sort((a, b) => a.slotStartUtc.localeCompare(b.slotStartUtc));
+  if (!user || user.role === "partner") return all;
+  return all.filter((b) => !b.advocateId || b.advocateId === user.id);
 }
 
 export async function createConsultationBooking(input: {
@@ -837,20 +958,28 @@ export async function createConsultationBooking(input: {
   slotEndUtc: string;
 }): Promise<BookingRecord> {
   const mode = assertBackendAvailable();
-  const startMs = Date.parse(input.slotStartUtc);
-  const endMs = Date.parse(input.slotEndUtc);
-  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) {
-    throw new Error("Invalid slot time range");
-  }
-  if (startMs <= Date.now()) {
-    throw new Error("Cannot book a consultation slot in the past");
-  }
 
   const referenceNumber = generateReferenceNumber("BK");
   const nowIso = new Date().toISOString();
 
   if (mode === "supabase") {
     const admin = createSupabaseAdminClient();
+    const { data: holidayRows } = await admin
+      .from("court_holidays")
+      .select("*")
+      .eq("review_status", "APPROVED");
+    const holidays: CourtHoliday[] = (holidayRows ?? []).map((h) => ({
+      id: String(h.id),
+      courtName: String(h.court_name),
+      holidayDate: String(h.holiday_date),
+      label: String(h.label),
+      reviewStatus: h.review_status as CourtHoliday["reviewStatus"],
+    }));
+    const slotCheck = isValidConsultationSlot(input.slotStartUtc, input.slotEndUtc, holidays);
+    if (!slotCheck.valid) {
+      throw new Error(slotCheck.reason ?? "Invalid slot time range.");
+    }
+
     const { data, error } = await admin
       .from("bookings")
       .insert({
@@ -874,12 +1003,19 @@ export async function createConsultationBooking(input: {
       throw new Error("Could not create booking");
     }
 
-    await admin.from("consent_records").insert({
+    const { error: consentErr } = await admin.from("consent_records").insert({
       subject_email_hash: hashEmailForConsent(input.clientEmail),
       purpose: "consultation_scheduling",
       notice_version: FIRM_CONFIG.noticeVersion,
       granted: true,
     });
+    if (consentErr) {
+      safeLogEvent("booking_consent_write_failed", {
+        route: "createConsultationBooking",
+        code: consentErr.code ?? "db_error",
+        status: 500,
+      });
+    }
 
     return {
       id: String(data.id),
@@ -897,8 +1033,12 @@ export async function createConsultationBooking(input: {
     };
   }
 
-  // Demo mode atomic overlap prevention
+  // Demo mode slot validation & atomic overlap prevention
   const db = getDemoDb();
+  const slotCheck = isValidConsultationSlot(input.slotStartUtc, input.slotEndUtc, db.holidays);
+  if (!slotCheck.valid) {
+    throw new Error(slotCheck.reason ?? "Invalid slot time range.");
+  }
   const conflict = db.bookings.some(
     (b) =>
       (b.status === "pending_conflict" || b.status === "confirmed" || b.status === "rescheduled") &&
@@ -963,6 +1103,21 @@ export async function manageBookingRecord(
       if (!input.newSlotStartUtc || !input.newSlotEndUtc) {
         throw new Error("New slot start and end times are required to reschedule.");
       }
+      const { data: holidayRows } = await admin
+        .from("court_holidays")
+        .select("*")
+        .eq("review_status", "APPROVED");
+      const holidays: CourtHoliday[] = (holidayRows ?? []).map((h) => ({
+        id: String(h.id),
+        courtName: String(h.court_name),
+        holidayDate: String(h.holiday_date),
+        label: String(h.label),
+        reviewStatus: h.review_status as CourtHoliday["reviewStatus"],
+      }));
+      const slotCheck = isValidConsultationSlot(input.newSlotStartUtc, input.newSlotEndUtc, holidays);
+      if (!slotCheck.valid) {
+        throw new Error(slotCheck.reason ?? "Invalid slot time range.");
+      }
       patch.status = "rescheduled";
       patch.slot_start_utc = input.newSlotStartUtc;
       patch.slot_end_utc = input.newSlotEndUtc;
@@ -1013,6 +1168,9 @@ export async function manageBookingRecord(
   const db = getDemoDb();
   const booking = db.bookings.find((b) => b.id === input.bookingId);
   if (!booking) throw new Error("Booking not found");
+  if (user.role !== "partner" && booking.advocateId && booking.advocateId !== user.id) {
+    throw new Error("Booking not found");
+  }
 
   if (input.action === "confirm_after_conflict") {
     if (user.role === "clerk") {
@@ -1026,6 +1184,14 @@ export async function manageBookingRecord(
   } else if (input.action === "reschedule") {
     if (!input.newSlotStartUtc || !input.newSlotEndUtc) {
       throw new Error("New slot start and end times are required to reschedule.");
+    }
+    const slotCheck = isValidConsultationSlot(
+      input.newSlotStartUtc,
+      input.newSlotEndUtc,
+      db.holidays
+    );
+    if (!slotCheck.valid) {
+      throw new Error(slotCheck.reason ?? "Invalid slot time range.");
     }
     const overlap = db.bookings.some(
       (b) =>
@@ -1059,11 +1225,19 @@ export async function listAuditLogsForPartner(): Promise<AuditLogEntry[]> {
   const mode = assertBackendAvailable();
   if (mode === "supabase") {
     const admin = createSupabaseAdminClient();
-    const { data } = await admin
+    const { data, error } = await admin
       .from("audit_logs")
       .select("*")
       .order("created_at", { ascending: false })
       .limit(100);
+    if (error) {
+      safeLogEvent("audit_logs_list_failed", {
+        route: "listAuditLogsForPartner",
+        code: error.code ?? "db_error",
+        status: 500,
+      });
+      throw new Error("Unable to load audit logs");
+    }
     return (data ?? []).map((a) => ({
       id: String(a.id),
       actorId: String(a.actor_id ?? "system"),
@@ -1132,11 +1306,15 @@ export async function recalculateAllLimitations(): Promise<{ processed: number; 
 
   if (mode === "supabase") {
     const admin = createSupabaseAdminClient();
-    const [{ data: matters }, { data: rules }, { data: holidays }] = await Promise.all([
-      admin.from("matters").select("*, timeline_events(*)").neq("status", "closed"),
-      admin.from("limitation_rules").select("*"),
-      admin.from("court_holidays").select("*"),
-    ]);
+    const [{ data: matters, error: mErr }, { data: rules, error: rErr }, { data: holidays, error: hErr }] =
+      await Promise.all([
+        admin.from("matters").select("*, timeline_events(*)").neq("status", "closed"),
+        admin.from("limitation_rules").select("*"),
+        admin.from("court_holidays").select("*"),
+      ]);
+    if (mErr || rErr || hErr) {
+      throw new Error("Failed to load matters or rules for recalculation");
+    }
 
     const mappedRules: LimitationRule[] = (rules ?? []).map((r) => ({
       id: String(r.id),
@@ -1178,7 +1356,7 @@ export async function recalculateAllLimitations(): Promise<{ processed: number; 
         courtHolidays: mappedHolidays,
       });
 
-      await admin
+      const { error: updErr } = await admin
         .from("matters")
         .update({
           computed_limitation_date: result.computedDate,
@@ -1188,6 +1366,14 @@ export async function recalculateAllLimitations(): Promise<{ processed: number; 
           needs_manual_review: result.needsManualReview,
         })
         .eq("id", m.id);
+      if (updErr) {
+        safeLogEvent("limitation_recalc_row_failed", {
+          route: "recalculateAllLimitations",
+          code: updErr.code ?? "db_error",
+          status: 500,
+        });
+        continue;
+      }
 
       processed += 1;
       if (result.priority === "manual_review") manualReview += 1;

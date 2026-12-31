@@ -48,11 +48,17 @@ export default function LoginForm({
     setError(null);
     setLoading(true);
     try {
+      const code = totpCode.trim();
+      if (!/^\d{6}$/.test(code)) {
+        setError("Enter a valid 6-digit authenticator code.");
+        setLoading(false);
+        return;
+      }
       const supabase = createSupabaseBrowserClient();
       const { data: factors } = await supabase.auth.mfa.listFactors();
-      const totpFactor = factors?.totp?.[0];
+      const totpFactor = factors?.totp?.find((f) => f.status === "verified");
       if (!totpFactor) {
-        setError("No TOTP authenticator factor is enrolled for this account.");
+        setError("No verified TOTP authenticator factor is enrolled for this account.");
         setLoading(false);
         return;
       }
@@ -67,7 +73,7 @@ export default function LoginForm({
       const { error: vErr } = await supabase.auth.mfa.verify({
         factorId: totpFactor.id,
         challengeId: challenge.id,
-        code: totpCode.trim(),
+        code,
       });
       if (vErr) {
         setError("Invalid authenticator code.");

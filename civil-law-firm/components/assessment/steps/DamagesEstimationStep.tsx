@@ -35,9 +35,13 @@ interface Props {
 }
 
 export function rupeesStringToPaise(val: string): number {
-  const num = Number(val.replace(/,/g, "").trim());
+  const cleaned = val.replace(/,/g, "").trim();
+  if (!cleaned) return 0;
+  const num = Number(cleaned);
   if (!Number.isFinite(num) || num <= 0) return 0;
-  return Math.round(num * 100);
+  const paise = Math.round(num * 100);
+  if (!Number.isSafeInteger(paise)) return 0;
+  return paise;
 }
 
 export default function DamagesEstimationStep({

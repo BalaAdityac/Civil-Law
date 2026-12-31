@@ -138,19 +138,37 @@ export default function AssessmentForm() {
     try {
       const saved = window.localStorage.getItem(DRAFT_KEY);
       if (!saved) return;
-      const parsed = JSON.parse(saved) as {
-        party?: PartyFormState;
-        conflict?: ConflictFormState;
-        timeline?: TimelineFormState;
-        damages?: DamagesFormState;
-      };
-      if (parsed.party) setParty(parsed.party);
-      if (parsed.conflict) setConflict(parsed.conflict);
-      if (parsed.timeline) setTimeline(parsed.timeline);
-      if (parsed.damages) {
+      const parsed = JSON.parse(saved) as Record<string, unknown> | null;
+      if (!parsed || typeof parsed !== "object") {
+        setDraftNotice("Saved draft could not be read.");
+        return;
+      }
+      if (parsed.party && typeof parsed.party === "object") {
+        setParty({ ...INITIAL_PARTY, ...(parsed.party as Partial<PartyFormState>) });
+      }
+      if (parsed.conflict && typeof parsed.conflict === "object") {
+        const c = parsed.conflict as Partial<ConflictFormState>;
+        setConflict({
+          ...INITIAL_CONFLICT,
+          ...c,
+          additionalParties: Array.isArray(c.additionalParties) ? c.additionalParties : [],
+        });
+      }
+      if (parsed.timeline && typeof parsed.timeline === "object") {
+        const t = parsed.timeline as Partial<TimelineFormState>;
+        setTimeline({
+          ...INITIAL_TIMELINE,
+          ...t,
+          events:
+            Array.isArray(t.events) && t.events.length > 0
+              ? t.events
+              : INITIAL_TIMELINE.events,
+        });
+      }
+      if (parsed.damages && typeof parsed.damages === "object") {
         setDamages({
           ...INITIAL_DAMAGES,
-          ...parsed.damages,
+          ...(parsed.damages as Partial<DamagesFormState>),
           turnstileToken: undefined,
           websiteHoneypot: "",
         });

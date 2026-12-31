@@ -41,7 +41,22 @@ export function verifyDemoToken(token: string): AuthenticatedUser | null {
       return null;
     }
     const payload = JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as DemoTokenPayload;
-    if (!payload.exp || payload.exp < Math.floor(Date.now() / 1000)) return null;
+    if (
+      typeof payload !== "object" ||
+      payload === null ||
+      typeof payload.exp !== "number" ||
+      !Number.isFinite(payload.exp) ||
+      payload.exp < Math.floor(Date.now() / 1000) ||
+      typeof payload.id !== "string" ||
+      !payload.id ||
+      typeof payload.email !== "string" ||
+      !payload.email ||
+      typeof payload.fullName !== "string" ||
+      !payload.fullName ||
+      typeof payload.mfaVerified !== "boolean"
+    ) {
+      return null;
+    }
     if (!["partner", "associate", "clerk"].includes(payload.role)) return null;
     return {
       id: payload.id,

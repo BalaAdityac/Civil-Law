@@ -54,7 +54,7 @@ export function generateAvailabilitySchedule(options: {
       day: "2-digit",
     }).format(dt);
 
-    const dayOfWeek = new Date(`${isoDate}T12:00:00+05:30`).getDay();
+    const dayOfWeek = new Date(`${isoDate}T12:00:00Z`).getUTCDay();
     if (dayOfWeek === 0 || dayOfWeek === 6) continue;
 
     const isHoliday = approvedHolidays.has(isoDate);
@@ -144,6 +144,71 @@ export function formatDayLabel(isoDate: string): { weekday: string; day: string;
     day: date.toLocaleDateString("en-IN", { day: "2-digit", timeZone: "Asia/Kolkata" }),
     month: date.toLocaleDateString("en-IN", { month: "short", timeZone: "Asia/Kolkata" }),
   };
+}
+
+export const SLOT_DURATION_MINUTES = 30;
+export const MAX_BOOKING_DAYS_AHEAD = 60;
+
+/**
+ * Validates that a requested booking interval matches an actual 30-minute consultation
+ * slot during IST business hours (Mon–Fri, excluding approved court holidays) and falls
+ * within the allowed future booking window. Prevents arbitrary multi-year slot-lock DoS.
+ */
+export function isValidConsultationSlot(
+  slotStartUtc: string,
+  slotEndUtc: string,
+  holidays: CourtHoliday[] = [],
+  now: Date = new Date()
+): { valid: boolean; reason?: string } {
+  const startMs = Date.parse(slotStartUtc);
+  const endMs = Date.parse(slotEndUtc);
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) {
+    return { valid: false, reason: "Invalid slot time range." };
+  }
+  if (endMs - startMs !== SLOT_DURATION_MINUTES * 60 * 1000) {
+    return { valid: false, reason: "Consultation slots must be exactly 30 minutes." };
+  }
+  if (startMs <= now.getTime()) {
+    return { valid: false, reason: "Cannot book a consultation slot in the past." };
+  }
+  const maxMs = now.getTime() + (MAX_BOOKING_DAYS_AHEAD + 1) * 24 * 60 * 60 * 1000;
+  if (startMs > maxMs) {
+    return {
+      valid: false,
+      reason: `Consultation slots can only be booked up to ${MAX_BOOKING_DAYS_AHEAD} days ahead.`,
+    };
+  }
+
+  const startDate = new Date(startMs);
+  const isoDate = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(startDate);
+  const dayOfWeek = new Date(`${isoDate}T12:00:00Z`).getUTCDay();
+  if (dayOfWeek === 0 || dayOfWeek === 6) {
+    return { valid: false, reason: "Consultations are only available Monday through Friday." };
+  }
+
+  const hhmm = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Kolkata",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(startDate);
+  if (startDate.getUTCSeconds() !== 0 || startDate.getUTCMilliseconds() !== 0 || !IST_HOURS.includes(hhmm)) {
+    return { valid: false, reason: "Selected time is outside available consultation hours." };
+  }
+
+  const isHoliday = holidays.some(
+    (h) => h.reviewStatus === "APPROVED" && h.holidayDate === isoDate
+  );
+  if (isHoliday) {
+    return { valid: false, reason: "Selected date is a court holiday." };
+  }
+
+  return { valid: true };
 }
 
 export function slotsOverlap(

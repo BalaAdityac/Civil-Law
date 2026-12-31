@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { generateAvailabilitySchedule, slotsOverlap } from "@/lib/scheduler";
+import { generateAvailabilitySchedule, isValidConsultationSlot, slotsOverlap } from "@/lib/scheduler";
 import { formatPaiseToINR } from "@/lib/types";
 
 function relativeLuminance(hex: string): number {
@@ -54,6 +54,54 @@ describe("scheduler", () => {
     });
     const monday = schedule.find((d) => d.date === "2027-01-04");
     expect(monday?.slots.every((s) => !s.available && s.reason === "holiday")).toBe(true);
+  });
+
+  it("validates consultation slot duration, hours, holidays, and horizon to prevent slot-lock DoS", () => {
+    const now = new Date("2027-01-03T00:00:00.000Z");
+    const holidays = [
+      {
+        id: "hol-1",
+        courtName: "Test Court",
+        holidayDate: "2027-01-05",
+        label: "Approved Test Holiday",
+        reviewStatus: "APPROVED" as const,
+      },
+    ];
+
+    // Valid Monday 10:00-10:30 IST
+    expect(
+      isValidConsultationSlot("2027-01-04T04:30:00.000Z", "2027-01-04T05:00:00.000Z", holidays, now).valid
+    ).toBe(true);
+
+    // Multi-year slot-lock DoS attempt
+    expect(
+      isValidConsultationSlot("2027-01-04T04:30:00.000Z", "2099-01-04T05:00:00.000Z", holidays, now).valid
+    ).toBe(false);
+
+    // Lunch break 13:00 IST
+    expect(
+      isValidConsultationSlot("2027-01-04T07:30:00.000Z", "2027-01-04T08:00:00.000Z", holidays, now).valid
+    ).toBe(false);
+
+    // Weekend (Sunday 2027-01-10)
+    expect(
+      isValidConsultationSlot("2027-01-10T04:30:00.000Z", "2027-01-10T05:00:00.000Z", holidays, now).valid
+    ).toBe(false);
+
+    // Approved holiday (Tuesday 2027-01-05)
+    expect(
+      isValidConsultationSlot("2027-01-05T04:30:00.000Z", "2027-01-05T05:00:00.000Z", holidays, now).valid
+    ).toBe(false);
+
+    // Beyond 60-day booking horizon
+    expect(
+      isValidConsultationSlot("2027-06-01T04:30:00.000Z", "2027-06-01T05:00:00.000Z", holidays, now).valid
+    ).toBe(false);
+
+    // In the past
+    expect(
+      isValidConsultationSlot("2027-01-01T04:30:00.000Z", "2027-01-01T05:00:00.000Z", holidays, now).valid
+    ).toBe(false);
   });
 
   it("formats integer paise to INR cleanly", () => {

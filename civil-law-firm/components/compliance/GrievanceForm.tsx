@@ -99,6 +99,8 @@ export default function GrievanceForm() {
         <textarea
           rows={3}
           required
+          minLength={10}
+          maxLength={2000}
           value={details}
           onChange={(e) => setDetails(e.target.value)}
           placeholder="Specify your matter or booking reference if applicable."

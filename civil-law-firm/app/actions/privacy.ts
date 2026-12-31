@@ -52,6 +52,11 @@ export async function submitGrievanceRequest(rawInput: unknown): Promise<Grievan
   } catch (err) {
     const isUnconfigured =
       err instanceof Error && err.message.includes("Database backend is not configured");
+    safeLogEvent("grievance_failed", {
+      route: "submitGrievanceRequest",
+      code: isUnconfigured ? "backend_unconfigured" : "storage_error",
+      status: 500,
+    });
     return {
       ok: false,
       error: isUnconfigured

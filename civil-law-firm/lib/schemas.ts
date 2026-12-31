@@ -1,9 +1,37 @@
 import { z } from "zod";
 import { ALLOWED_UPLOAD_MIME_TYPES, MAX_UPLOAD_BYTES } from "./config";
 
+const isValidCalendarDate = (isoDate: string): boolean => {
+  const [y, m, d] = isoDate.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return (
+    dt.getUTCFullYear() === y &&
+    dt.getUTCMonth() === m - 1 &&
+    dt.getUTCDate() === d
+  );
+};
+
+const isValidTimeZone = (tz: string): boolean => {
+  try {
+    new Intl.DateTimeFormat("en-IN", { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 const isoDateString = z
   .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD date format");
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD date format")
+  .refine(isValidCalendarDate, "Enter a valid calendar date");
+
+const timezoneSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(64)
+  .default("Asia/Kolkata")
+  .refine(isValidTimeZone, "Invalid timezone identifier");
 
 const safeText = (min: number, max: number, label: string) =>
   z
@@ -31,7 +59,7 @@ export const partyDetailsStepSchema = z.object({
   organization: z.string().trim().max(200).optional().or(z.literal("")),
   email: z.string().trim().email("Enter a valid email address").max(254),
   phone: safeText(7, 32, "Phone number"),
-  preferredTimezone: z.string().trim().min(1).max(64).default("Asia/Kolkata"),
+  preferredTimezone: timezoneSchema,
   practiceArea: practiceAreaSchema,
   claimType: safeText(2, 120, "Claim type"),
   matterSummary: safeText(10, 4000, "Matter summary"),
@@ -96,12 +124,19 @@ export const damagesStepSchema = z.object({
   noAdvocateClientRelationshipAck: z.literal(true, {
     message: "Please acknowledge that submitting this form creates no advocate-client relationship",
   }),
-  turnstileToken: z.string().optional(),
+  turnstileToken: z.string().max(4096).optional(),
   websiteHoneypot: z.string().max(200).optional(),
 });
 
 export const documentMetaSchema = z.object({
-  originalFilename: safeText(1, 255, "Filename"),
+  originalFilename: safeText(1, 255, "Filename").refine(
+    (name) =>
+      !/[\\/\u0000-\u001f\u007f]/.test(name) &&
+      name !== "." &&
+      name !== ".." &&
+      !name.includes(".."),
+    "Filename contains invalid path characters"
+  ),
   mimeType: z.enum(ALLOWED_UPLOAD_MIME_TYPES),
   sizeBytes: z.number().int().positive().max(MAX_UPLOAD_BYTES, "Maximum file size is 10 MB"),
 });
@@ -119,39 +154,55 @@ export type FullIntakeInput = z.infer<typeof fullIntakeSchema>;
 export const bookingCreateSchema = z.object({
   clientName: safeText(2, 160, "Name"),
   clientEmail: z.string().trim().email("Enter a valid email address").max(254),
-  clientTimezone: z.string().trim().min(1).max(64).default("Asia/Kolkata"),
+  clientTimezone: timezoneSchema,
   matterReference: z.string().trim().max(40).optional().or(z.literal("")),
   slotStartUtc: z.string().datetime({ offset: true, message: "Invalid UTC slot timestamp" }),
   slotEndUtc: z.string().datetime({ offset: true, message: "Invalid UTC slot timestamp" }),
   consentScheduling: z.literal(true, {
     message: "Consent is required to reserve a consultation slot",
   }),
-  turnstileToken: z.string().optional(),
+  turnstileToken: z.string().max(4096).optional(),
   websiteHoneypot: z.string().max(200).optional(),
 });
 
-export const bookingActionSchema = z.object({
-  bookingId: z.string().min(1),
-  action: z.enum(["confirm_after_conflict", "reschedule", "cancel"]),
-  newSlotStartUtc: z.string().datetime({ offset: true }).optional(),
-  newSlotEndUtc: z.string().datetime({ offset: true }).optional(),
-  reason: z.string().trim().max(500).optional(),
-});
+export const bookingActionSchema = z
+  .object({
+    bookingId: z.string().min(1).max(100),
+    action: z.enum(["confirm_after_conflict", "reschedule", "cancel"]),
+    newSlotStartUtc: z.string().datetime({ offset: true }).optional(),
+    newSlotEndUtc: z.string().datetime({ offset: true }).optional(),
+    reason: z.string().trim().max(500).optional(),
+  })
+  .superRefine((val, ctx) => {
+    if (val.action === "reschedule") {
+      if (!val.newSlotStartUtc || !val.newSlotEndUtc) {
+        ctx.addIssue({
+          code: "custom",
+          message: "New slot start and end times are required to reschedule.",
+        });
+      } else if (Date.parse(val.newSlotEndUtc) <= Date.parse(val.newSlotStartUtc)) {
+        ctx.addIssue({
+          code: "custom",
+          message: "Rescheduled slot end time must be after start time.",
+        });
+      }
+    }
+  });
 
 export const conflictDecisionSchema = z.object({
-  matterId: z.string().min(1),
+  matterId: z.string().min(1).max(100),
   decision: z.enum(["cleared", "blocked"]),
   notes: safeText(10, 1000, "Decision notes"),
 });
 
 export const limitationOverrideSchema = z.object({
-  matterId: z.string().min(1),
+  matterId: z.string().min(1).max(100),
   overrideDate: isoDateString,
   reason: safeText(10, 1000, "Override reason"),
 });
 
 export const matterUpdateSchema = z.object({
-  matterId: z.string().min(1),
+  matterId: z.string().min(1).max(100),
   status: z
     .enum([
       "intake",
@@ -163,7 +214,13 @@ export const matterUpdateSchema = z.object({
       "closed",
     ])
     .optional(),
-  assignedTo: z.string().trim().max(100).nullable().optional(),
+  assignedTo: z
+    .string()
+    .trim()
+    .max(100)
+    .refine((v) => !/[\u0000-\u001f\u007f]/.test(v), "Invalid assignee identifier")
+    .nullable()
+    .optional(),
   internalNotes: z.string().trim().max(4000).optional(),
   mediationStatus: z
     .enum([
@@ -181,11 +238,14 @@ export const grievanceRequestSchema = z.object({
   requestType: z.enum(["access", "correction", "erasure", "grievance"]),
   requesterEmail: z.string().trim().email("Enter a valid email address").max(254),
   details: safeText(10, 2000, "Request details"),
-  turnstileToken: z.string().optional(),
+  turnstileToken: z.string().max(4096).optional(),
   websiteHoneypot: z.string().max(200).optional(),
 });
 
 export const loginSchema = z.object({
-  email: z.string().trim().email("Enter a valid email address"),
-  password: z.string().min(8, "Password must be at least 8 characters"),
+  email: z.string().trim().email("Enter a valid email address").max(254),
+  password: z
+    .string()
+    .min(8, "Password must be at least 8 characters")
+    .max(128, "Password must be at most 128 characters"),
 });
